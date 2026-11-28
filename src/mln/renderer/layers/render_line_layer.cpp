@@ -71,8 +71,9 @@ public:
         const auto& evaluated = static_cast<const LineLayerProperties&>(*evaluatedProperties).evaluated;
         const auto size = source->getSize();
         const bool blur = direction[0] != 0.f || direction[1] != 0.f;
-        // line-glow-radius is in pixels (points); sigma = radius / 2, converted to source texels.
-        const float sigma = blur ? evaluated.get<LineGlowRadius>() * 0.5f * parameters.pixelRatio * glowScale : 0.f;
+        // line-glow-radius is in points; sigma = radius / 2, converted to source texels. The glow images
+        // are sized from the viewport in points (TransformState::getSize), so the pixel ratio does not apply.
+        const float sigma = blur ? evaluated.get<LineGlowRadius>() * 0.5f * glowScale : 0.f;
         const LineGlowBlurUBO ubo = {
             .step_x = size.width ? direction[0] / static_cast<float>(size.width) : 0.f,
             .step_y = size.height ? direction[1] / static_cast<float>(size.height) : 0.f,
