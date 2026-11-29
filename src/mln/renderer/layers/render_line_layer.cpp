@@ -74,11 +74,15 @@ public:
         // line-glow-radius is in points; sigma = radius / 2, converted to source texels. The glow images
         // are sized from the viewport in points (TransformState::getSize), so the pixel ratio does not apply.
         const float sigma = blur ? evaluated.get<LineGlowRadius>() * 0.5f * glowScale : 0.f;
+        // The lines draw into the glow image at full opacity (lineTweakerProperties), so overlaps there do
+        // not add up; a constant line-opacity applies once, here, as the glow lands on the map.
+        const auto& opacity = evaluated.get<LineOpacity>();
+        const float compositeOpacity = (!blur && opacity.isConstant()) ? *opacity.constant() : 1.f;
         const LineGlowBlurUBO ubo = {
             .step_x = size.width ? direction[0] / static_cast<float>(size.width) : 0.f,
             .step_y = size.height ? direction[1] / static_cast<float>(size.height) : 0.f,
             .sigma = sigma,
-            .opacity = 1.f,
+            .opacity = compositeOpacity,
         };
         layerGroup.mutableUniformBuffers().createOrUpdate(idLineGlowBlurUBO, &ubo, parameters.context);
     }
@@ -143,7 +147,7 @@ void RenderLineLayer::evaluate(const PropertyEvaluationParameters& parameters) {
         }
     }
     if (auto* tweaker = static_cast<LineLayerTweaker*>(layerTweaker.get())) {
-        tweaker->updateProperties(evaluatedProperties);
+        tweaker->updateProperties(lineTweakerProperties());
 #if MLN_RENDER_BACKEND_METAL
         tweaker->updateGPUExpressions(unevaluated, parameters.now);
 #endif // MLN_RENDER_BACKEND_METAL
@@ -366,6 +370,17 @@ inline void setSegments(std::unique_ptr<gfx::DrawableBuilder>& builder, const Li
 }
 
 } // namespace
+
+Immutable<style::LayerProperties> RenderLineLayer::lineTweakerProperties() const {
+    const auto& properties = static_cast<const LineLayerProperties&>(*evaluatedProperties);
+    if (!glowMode || !properties.evaluated.get<LineOpacity>().isConstant()) {
+        return evaluatedProperties;
+    }
+    // Glow mode: the lines draw into the glow image at opacity 1, and the composite applies line-opacity.
+    auto glowProperties = makeMutable<LineLayerProperties>(properties);
+    glowProperties->evaluated.get<LineOpacity>() = PossiblyEvaluatedPropertyValue<float>(1.f);
+    return glowProperties;
+}
 
 void RenderLineLayer::activateGlowTargets(bool activate, UniqueChangeRequestVec& changes) {
     // In order: the lines, then the horizontal blur that reads them, then the vertical blur.
@@ -605,7 +620,7 @@ void RenderLineLayer::update(gfx::ShaderRegistry& shaders,
     }
 
     if (!layerTweaker) {
-        auto tweaker = std::make_shared<LineLayerTweaker>(getID(), evaluatedProperties);
+        auto tweaker = std::make_shared<LineLayerTweaker>(getID(), lineTweakerProperties());
 #if MLN_RENDER_BACKEND_METAL
         tweaker->updateGPUExpressions(unevaluated, parameters->timePoint);
 #endif // MLN_RENDER_BACKEND_METAL

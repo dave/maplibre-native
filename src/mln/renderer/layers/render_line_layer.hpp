@@ -61,6 +61,9 @@ private:
     bool updateGlow(gfx::ShaderRegistry &, gfx::Context &, const TransformState &, UniqueChangeRequestVec &);
     void teardownGlow(UniqueChangeRequestVec &);
     void activateGlowTargets(bool activate, UniqueChangeRequestVec &);
+    /// The properties the line tweaker draws with: in glow mode a constant line-opacity becomes 1,
+    /// because the composite applies it.
+    Immutable<style::LayerProperties> lineTweakerProperties() const;
     /// The glow's render targets are in the frame only while its lines have drawables.
     void setGlowLive(bool live, UniqueChangeRequestVec &);
 
