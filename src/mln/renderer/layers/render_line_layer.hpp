@@ -58,7 +58,8 @@ private:
     /// Glow mode (line-glow-radius > 0): the lines draw into glowTargets[0] instead of the
     /// layer group; [1] blurs it horizontally, [2] vertically, and the layer group draws [2]
     /// onto the map. All three are a quarter of the viewport.
-    bool updateGlow(gfx::ShaderRegistry &, gfx::Context &, const TransformState &, UniqueChangeRequestVec &);
+    bool updateGlow(
+        gfx::ShaderRegistry &, gfx::Context &, const TransformState &, float pixelRatio, UniqueChangeRequestVec &);
     void teardownGlow(UniqueChangeRequestVec &);
     void activateGlowTargets(bool activate, UniqueChangeRequestVec &);
     /// The properties the line tweaker draws with: in glow mode a constant line-opacity becomes 1,

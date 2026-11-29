@@ -1,5 +1,7 @@
 #include <mln/renderer/layers/render_line_layer.hpp>
 
+#include <algorithm>
+
 #include <mln/geometry/feature_index.hpp>
 #include <mln/geometry/line_atlas.hpp>
 #include <mln/gfx/cull_face_mode.hpp>
@@ -49,8 +51,18 @@ inline const LineLayer::Impl& impl_cast(const Immutable<style::Layer::Impl>& imp
 
 const auto posNormalAttribName = "a_pos_normal";
 
-// Viatrail line glow (line-glow-radius). The offscreen images are this fraction of the viewport.
-constexpr float glowScale = 0.25f;
+// Viatrail line glow (line-glow-radius). The offscreen images are a fraction of the viewport in points:
+// small enough to be cheap, large enough that the blur spans at least minGlowSigmaTexels texels. A blur of
+// under about two texels lets a thin line land on different texels as the map pans by sub-pixel steps,
+// and the glow shimmers.
+constexpr float minGlowScale = 0.25f;
+constexpr float minGlowSigmaTexels = 2.f;
+
+float glowScaleFor(float radius, float pixelRatio) {
+    const float sigma = radius * 0.5f; // points
+    const float wanted = sigma > 0.f ? minGlowSigmaTexels / sigma : pixelRatio;
+    return std::clamp(wanted, minGlowScale, pixelRatio);
+}
 
 /// Sets one glow pass's UBO each frame: a 1D Gaussian over `source` along `direction`,
 /// or a plain copy (sigma 0) for the final draw onto the map.
@@ -73,7 +85,11 @@ public:
         const bool blur = direction[0] != 0.f || direction[1] != 0.f;
         // line-glow-radius is in points; sigma = radius / 2, converted to source texels. The glow images
         // are sized from the viewport in points (TransformState::getSize), so the pixel ratio does not apply.
-        const float sigma = blur ? evaluated.get<LineGlowRadius>() * 0.5f * glowScale : 0.f;
+        // Texels per point of this pass's source image (its size follows glowScaleFor).
+        const auto& viewport = parameters.state.getSize();
+        const float scale = viewport.width ? static_cast<float>(size.width) / static_cast<float>(viewport.width)
+                                           : minGlowScale;
+        const float sigma = blur ? evaluated.get<LineGlowRadius>() * 0.5f * scale : 0.f;
         // The lines draw into the glow image at full opacity (lineTweakerProperties), so overlaps there do
         // not add up; a constant line-opacity applies once, here, as the glow lands on the map.
         const auto& opacity = evaluated.get<LineOpacity>();
@@ -508,8 +524,11 @@ gfx::UniqueDrawable makeGlowQuad(gfx::Context& context,
 bool RenderLineLayer::updateGlow(gfx::ShaderRegistry& shaders,
                                  gfx::Context& context,
                                  const TransformState& state,
+                                 const float pixelRatio,
                                  UniqueChangeRequestVec& changes) {
     const auto& viewport = state.getSize();
+    const float glowScale = glowScaleFor(
+        static_cast<const LineLayerProperties&>(*evaluatedProperties).evaluated.get<LineGlowRadius>(), pixelRatio);
     const Size size{std::max(1u, static_cast<uint32_t>(viewport.width * glowScale)),
                     std::max(1u, static_cast<uint32_t>(viewport.height * glowScale))};
 
@@ -602,7 +621,7 @@ void RenderLineLayer::update(gfx::ShaderRegistry& shaders,
 
     TileLayerGroup* tileLayerGroup = nullptr;
     if (glowMode) {
-        if (!updateGlow(shaders, context, state, changes)) {
+        if (!updateGlow(shaders, context, state, paintParameters.pixelRatio, changes)) {
             glowMode = false;
             return;
         }
