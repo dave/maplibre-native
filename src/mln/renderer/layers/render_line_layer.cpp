@@ -383,12 +383,29 @@ void RenderLineLayer::activateGlowTargets(bool activate, UniqueChangeRequestVec&
 
 void RenderLineLayer::markLayerRenderable(bool willRender, UniqueChangeRequestVec& changes) {
     RenderLayer::markLayerRenderable(willRender, changes);
-    activateGlowTargets(willRender, changes);
+    if (glowLive) {
+        activateGlowTargets(willRender, changes);
+    }
+}
+
+void RenderLineLayer::setGlowLive(bool live, UniqueChangeRequestVec& changes) {
+    if (live == glowLive) {
+        return;
+    }
+    glowLive = live;
+    if (isRenderable) {
+        activateGlowTargets(live, changes);
+    }
+    if (layerGroup) {
+        layerGroup->setEnabled(live);
+    }
 }
 
 void RenderLineLayer::layerRemoved(UniqueChangeRequestVec& changes) {
     RenderLayer::layerRemoved(changes);
-    activateGlowTargets(false, changes);
+    if (glowLive) {
+        activateGlowTargets(false, changes);
+    }
 }
 
 std::size_t RenderLineLayer::removeTile(RenderPass renderPass, const OverscaledTileID& tileID) {
@@ -424,7 +441,10 @@ std::size_t RenderLineLayer::removeAllDrawables() {
 void RenderLineLayer::teardownGlow(UniqueChangeRequestVec& changes) {
     removeAllDrawables();
     RenderLayer::removeAllDrawables();
-    activateGlowTargets(false, changes);
+    if (glowLive) {
+        activateGlowTargets(false, changes);
+    }
+    glowLive = false;
     for (auto& target : glowTargets) {
         target.reset();
     }
@@ -520,7 +540,7 @@ bool RenderLineLayer::updateGlow(gfx::ShaderRegistry& shaders,
                 context, glowShader, glowTargets[i - 1]->getTexture(), gfx::ColorMode::unblended(), glowSegments));
             glowTargets[i]->addLayerGroup(std::move(group), /*replace=*/true);
         }
-        activateGlowTargets(isRenderable, changes);
+        glowLive = false; // setGlowLive adds the targets once the lines have drawables
 
         // The layer's own group draws [2] onto the map.
         auto composite = context.createLayerGroup(layerIndex, /*initialCapacity=*/1, getID());
@@ -529,6 +549,7 @@ bool RenderLineLayer::updateGlow(gfx::ShaderRegistry& shaders,
         composite->addLayerTweaker(glowTweakers[0]);
         composite->addDrawable(makeGlowQuad(
             context, glowShader, glowTargets[2]->getTexture(), gfx::ColorMode::alphaBlended(), glowSegments));
+        composite->setEnabled(false);
         setLayerGroup(std::move(composite), changes);
     }
 
@@ -551,6 +572,9 @@ void RenderLineLayer::update(gfx::ShaderRegistry& shaders,
 
     if (!renderTiles || renderTiles->empty()) {
         removeAllDrawables();
+        if (glowMode) {
+            setGlowLive(false, changes);
+        }
         return;
     }
 
@@ -875,6 +899,11 @@ void RenderLineLayer::update(gfx::ShaderRegistry& shaders,
                 addDrawable(std::move(drawable), LineLayerTweaker::LineType::Simple);
             }
         }
+    }
+
+    if (glowMode) {
+        // The offscreen passes run only while the glow has something to draw.
+        setGlowLive(tileLayerGroup->getDrawableCount() > 0, changes);
     }
 }
 

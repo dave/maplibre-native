@@ -61,6 +61,8 @@ private:
     bool updateGlow(gfx::ShaderRegistry &, gfx::Context &, const TransformState &, UniqueChangeRequestVec &);
     void teardownGlow(UniqueChangeRequestVec &);
     void activateGlowTargets(bool activate, UniqueChangeRequestVec &);
+    /// The glow's render targets are in the frame only while its lines have drawables.
+    void setGlowLive(bool live, UniqueChangeRequestVec &);
 
     void transition(const TransitionParameters &) override;
     void evaluate(const PropertyEvaluationParameters &) override;
@@ -101,6 +103,7 @@ private:
     gfx::ShaderGroupPtr linePatternShaderGroup;
 
     bool glowMode = false;
+    bool glowLive = false;
     std::array<RenderTargetPtr, 3> glowTargets;
     gfx::ShaderProgramBasePtr glowShader;
     std::array<std::shared_ptr<LayerTweaker>, 3> glowTweakers; // [0] composite, [1] horizontal, [2] vertical
