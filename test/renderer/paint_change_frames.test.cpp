@@ -371,3 +371,58 @@ TEST(PaintChangeFrames, DimWithCameraJumpNeverDropsVectorTileLines) {
         EXPECT_GT(settled, 0u);
     }
 }
+
+TEST(PaintChangeFrames, DimDoesNotRefetchTiles) {
+    util::RunLoop loop;
+    HeadlessFrontend frontend({256, 256}, 1);
+    StubMapObserver observer;
+    auto fileSource = std::make_shared<StubFileSource>();
+    int tileRequests = 0;
+    fileSource->tileResponse = [&tileRequests](const Resource& resource) {
+        ++tileRequests;
+        Response response;
+        const auto& tile = *resource.tileData;
+        const auto data = util::readFile("metrics/integration/tiles/" + std::to_string(tile.z) + "-" +
+                                         std::to_string(tile.x) + "-" + std::to_string(tile.y) + ".mvt");
+        if (data) {
+            response.data = std::make_shared<std::string>(*data);
+        } else {
+            response.noContent = true;
+        }
+        return response;
+    };
+    MapAdapter map(
+        frontend, observer, fileSource, MapOptions().withMapMode(MapMode::Continuous).withSize(frontend.getSize()));
+    map.getStyle().loadJSON(vectorStyle);
+    map.jumpTo(CameraOptions().withCenter(LatLng{52.499167, 13.418056}).withZoom(14));
+
+    size_t before = 0;
+    for (int i = 0; i < 4000 && before == 0; ++i) {
+        loop.runOnce();
+        frontend.renderFrame();
+        if (map.isFullyLoaded()) {
+            before = inkPixels(frontend.readStillImage());
+        }
+    }
+    ASSERT_GT(before, 0u) << "the roads never drew";
+
+    auto* layer = static_cast<LineLayer*>(map.getStyle().getLayer("line"));
+    conversion::Error error;
+    const auto dim = conversion::convertJSON<PropertyValue<Color>>(
+        R"(["case", ["==", ["get", "class"], "primary"], "#ff0000", "#808080"])", error, true, false);
+    const auto plain = conversion::convertJSON<PropertyValue<Color>>(
+        R"(["case", ["has", "class"], "#ff0000", "#ff0000"])", error, true, false);
+    ASSERT_TRUE(dim && plain) << error.message;
+
+    // A paint change re-lays out the tiles from the data they already hold; it must not fetch them again.
+    // (The app's item tiles come from its own async viatrail:// source, so a re-fetch would add a wait.)
+    const int requestsBefore = tileRequests;
+    for (int round = 0; round < 4; ++round) {
+        layer->setLineColor(round % 2 == 0 ? *dim : *plain);
+        for (int frame = 0; frame < 30; ++frame) {
+            loop.runOnce();
+            frontend.renderFrame();
+        }
+    }
+    EXPECT_EQ(tileRequests, requestsBefore) << "a paint change fetched tiles again";
+}
