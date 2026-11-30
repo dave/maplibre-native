@@ -209,7 +209,18 @@ void LineLayerTweaker::execute(LayerGroupBase& layerGroup, const PaintParameters
 
     visitLayerGroupDrawables(layerGroup, [&](gfx::Drawable& drawable) {
         const auto shader = drawable.getShader();
+#if MLN_UBO_CONSOLIDATION
+        // Under UBO consolidation (Metal), every tweaker overwrites the
+        // layerGroup's single shared drawableUniformBuffer. When a paint change
+        // leaves one tile on the previous tweaker while another tile is already
+        // on the new tweaker, skipping !checkTweakDrawable() makes the old tile
+        // read the new tile's UBO slot (clipped by stencil -> 1-frame vanish).
+        // Populating every drawable in the layerGroup ensures the latest
+        // tweaker writes valid UBO entries for all tiles.
+        if (!drawable.getTileID() || !shader) {
+#else
         if (!drawable.getTileID() || !shader || !checkTweakDrawable(drawable)) {
+#endif
             return;
         }
 
