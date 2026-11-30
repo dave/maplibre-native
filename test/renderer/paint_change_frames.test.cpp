@@ -240,3 +240,71 @@ TEST(PaintChangeFrames, SelectAndUnselectWritesNeverDropTheBands) {
         }
     }
 }
+
+// Several band layers with the same source, filter and layout share one bucket group (the first is its
+// leader). The select dim rewrites every band's colour in one write; no frame may lose any of them.
+TEST(PaintChangeFrames, SharedBucketGroupBandsNeverDrop) {
+    util::RunLoop loop;
+    HeadlessFrontend frontend({256, 256}, 1);
+    StubMapObserver observer;
+    auto fileSource = std::make_shared<StubFileSource>();
+    fileSource->tileResponse = [](const Resource& resource) {
+        Response response;
+        const auto& tile = *resource.tileData;
+        const auto data = util::readFile("metrics/integration/tiles/" + std::to_string(tile.z) + "-" +
+                                         std::to_string(tile.x) + "-" + std::to_string(tile.y) + ".mvt");
+        if (data) {
+            response.data = std::make_shared<std::string>(*data);
+        } else {
+            response.noContent = true;
+        }
+        return response;
+    };
+    MapAdapter map(
+        frontend, observer, fileSource, MapOptions().withMapMode(MapMode::Continuous).withSize(frontend.getSize()));
+    std::string layers;
+    for (int i = 0; i < 5; ++i) {
+        layers += R"(,{"id": "band)" + std::to_string(i) +
+                  R"(", "type": "line", "source": "maplibre", "source-layer": "road",)"
+                  R"( "paint": {"line-width": )" +
+                  std::to_string(6 - i) + R"(, "line-color": ["case", ["has", "class"], "#ff0000", "#ff0000"]}})";
+    }
+    map.getStyle().loadJSON(
+        R"({"version": 8, "sources": {"maplibre": {"type": "vector", "maxzoom": 14,)"
+        R"( "tiles": ["local://tiles/{z}-{x}-{y}.mvt"]}}, "layers": [{"id": "background", "type": "background",)"
+        R"( "paint": {"background-color": "#ffffff"}})" +
+        layers + "]}");
+    map.jumpTo(CameraOptions().withCenter(LatLng{52.499167, 13.418056}).withZoom(14));
+
+    size_t before = 0;
+    for (int i = 0; i < 4000 && before == 0; ++i) {
+        loop.runOnce();
+        frontend.renderFrame();
+        if (map.isFullyLoaded()) {
+            before = inkPixels(frontend.readStillImage());
+        }
+    }
+    ASSERT_GT(before, 0u) << "the roads never drew";
+
+    conversion::Error error;
+    const auto dim = conversion::convertJSON<PropertyValue<Color>>(
+        R"(["case", ["==", ["get", "class"], "primary"], "#ff0000", "#808080"])", error, true, false);
+    const auto plain = conversion::convertJSON<PropertyValue<Color>>(
+        R"(["case", ["has", "class"], "#ff0000", "#ff0000"])", error, true, false);
+    ASSERT_TRUE(dim && plain) << error.message;
+
+    for (int round = 0; round < 4; ++round) {
+        const bool select = round % 2 == 0;
+        for (int i = 0; i < 5; ++i) {
+            static_cast<LineLayer*>(map.getStyle().getLayer("band" + std::to_string(i)))
+                ->setLineColor(select ? *dim : *plain);
+        }
+        for (int frame = 0; frame < 40; ++frame) {
+            loop.runOnce();
+            frontend.renderFrame();
+            const auto ink = inkPixels(frontend.readStillImage());
+            EXPECT_GT(ink, before / 2) << (select ? "select" : "unselect") << " frame " << frame << " drew " << ink
+                                       << " of " << before << " road pixels";
+        }
+    }
+}
