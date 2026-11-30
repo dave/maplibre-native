@@ -308,3 +308,66 @@ TEST(PaintChangeFrames, SharedBucketGroupBandsNeverDrop) {
         }
     }
 }
+
+// iOS writes the select dim and starts the camera move to the item in the same step. A data-driven paint
+// change together with a camera jump to new tiles must still draw the lines on every frame: the tiles being
+// replaced keep drawing until their successors are laid out.
+TEST(PaintChangeFrames, DimWithCameraJumpNeverDropsVectorTileLines) {
+    util::RunLoop loop;
+    HeadlessFrontend frontend({256, 256}, 1);
+    StubMapObserver observer;
+    auto fileSource = std::make_shared<StubFileSource>();
+    fileSource->tileResponse = [](const Resource& resource) {
+        Response response;
+        const auto& tile = *resource.tileData;
+        const auto data = util::readFile("metrics/integration/tiles/" + std::to_string(tile.z) + "-" +
+                                         std::to_string(tile.x) + "-" + std::to_string(tile.y) + ".mvt");
+        if (data) {
+            response.data = std::make_shared<std::string>(*data);
+        } else {
+            response.noContent = true;
+        }
+        return response;
+    };
+    MapAdapter map(
+        frontend, observer, fileSource, MapOptions().withMapMode(MapMode::Continuous).withSize(frontend.getSize()));
+    map.getStyle().loadJSON(vectorStyle);
+    map.jumpTo(CameraOptions().withCenter(LatLng{52.499167, 13.418056}).withZoom(14));
+
+    size_t before = 0;
+    for (int i = 0; i < 4000 && before == 0; ++i) {
+        loop.runOnce();
+        frontend.renderFrame();
+        if (map.isFullyLoaded()) {
+            before = inkPixels(frontend.readStillImage());
+        }
+    }
+    ASSERT_GT(before, 0u) << "the roads never drew";
+
+    auto* layer = static_cast<LineLayer*>(map.getStyle().getLayer("line"));
+    conversion::Error error;
+    const auto dim = conversion::convertJSON<PropertyValue<Color>>(
+        R"(["case", ["==", ["get", "class"], "primary"], "#ff0000", "#808080"])", error, true, false);
+    const auto plain = conversion::convertJSON<PropertyValue<Color>>(
+        R"(["case", ["has", "class"], "#ff0000", "#ff0000"])", error, true, false);
+    ASSERT_TRUE(dim && plain) << error.message;
+
+    // Zoom in past the source's maxzoom: new (overscaled) tiles that must be laid out, as a select's
+    // framing move brings in tiles of another zoom.
+    const double zooms[] = {15.2, 14.0, 15.6, 14.4};
+    for (int round = 0; round < 4; ++round) {
+        const bool select = round % 2 == 0;
+        layer->setLineColor(select ? *dim : *plain);
+        map.jumpTo(CameraOptions().withCenter(LatLng{52.499167, 13.418056}).withZoom(zooms[round]));
+        size_t settled = 0;
+        for (int frame = 0; frame < 60; ++frame) {
+            loop.runOnce();
+            frontend.renderFrame();
+            const auto ink = inkPixels(frontend.readStillImage());
+            settled = ink;
+            EXPECT_GT(ink, 0u) << (select ? "select" : "unselect") << " at zoom " << zooms[round] << ", frame " << frame
+                               << " drew no road at all";
+        }
+        EXPECT_GT(settled, 0u);
+    }
+}
