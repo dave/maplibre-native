@@ -3,6 +3,7 @@
 #include <mln/test/stub_map_observer.hpp>
 #include <mln/test/map_adapter.hpp>
 
+#include <mln/gfx/backend_scope.hpp>
 #include <mln/gfx/headless_frontend.hpp>
 #include <mln/map/map_options.hpp>
 #include <mln/style/expression/dsl.hpp>
@@ -53,6 +54,12 @@ size_t inkPixels(const PremultipliedImage& image) {
     return n;
 }
 
+// readStillImage needs the backend current (the GL backend asserts it; Metal does not).
+PremultipliedImage stillImage(HeadlessFrontend& frontend) {
+    gfx::BackendScope guard{*frontend.getBackend()};
+    return frontend.readStillImage();
+}
+
 } // namespace
 
 // A data-driven paint change (the app's select dim: a new "case" on line-color) must not leave a frame in
@@ -74,7 +81,7 @@ TEST(PaintChangeFrames, DataDrivenColorChangeNeverDropsTheLine) {
         loop.runOnce();
         frontend.renderFrame();
         if (map.isFullyLoaded()) {
-            before = inkPixels(frontend.readStillImage());
+            before = inkPixels(stillImage(frontend));
         }
     }
     ASSERT_GT(before, 0u) << "the lines never drew";
@@ -91,7 +98,7 @@ TEST(PaintChangeFrames, DataDrivenColorChangeNeverDropsTheLine) {
     for (int frame = 0; frame < 60; ++frame) {
         loop.runOnce();
         frontend.renderFrame();
-        const auto ink = inkPixels(frontend.readStillImage());
+        const auto ink = inkPixels(stillImage(frontend));
         EXPECT_GT(ink, before / 2) << "frame " << frame << " after the paint change drew " << ink << " of " << before
                                    << " line pixels";
     }
@@ -142,7 +149,7 @@ TEST(PaintChangeFrames, DataDrivenColorChangeNeverDropsVectorTileLines) {
         loop.runOnce();
         frontend.renderFrame();
         if (map.isFullyLoaded()) {
-            before = inkPixels(frontend.readStillImage());
+            before = inkPixels(stillImage(frontend));
         }
     }
     ASSERT_GT(before, 0u) << "the roads never drew";
@@ -157,7 +164,7 @@ TEST(PaintChangeFrames, DataDrivenColorChangeNeverDropsVectorTileLines) {
     for (int frame = 0; frame < 60; ++frame) {
         loop.runOnce();
         frontend.renderFrame();
-        const auto ink = inkPixels(frontend.readStillImage());
+        const auto ink = inkPixels(stillImage(frontend));
         EXPECT_GT(ink, before / 2) << "frame " << frame << " after the paint change drew " << ink << " of " << before
                                    << " road pixels";
     }
@@ -211,7 +218,7 @@ TEST(PaintChangeFrames, SelectAndUnselectWritesNeverDropTheBands) {
         loop.runOnce();
         frontend.renderFrame();
         if (map.isFullyLoaded()) {
-            before = inkPixels(frontend.readStillImage());
+            before = inkPixels(stillImage(frontend));
         }
     }
     ASSERT_GT(before, 0u) << "the roads never drew";
@@ -234,7 +241,7 @@ TEST(PaintChangeFrames, SelectAndUnselectWritesNeverDropTheBands) {
         for (int frame = 0; frame < 40; ++frame) {
             loop.runOnce();
             frontend.renderFrame();
-            const auto ink = inkPixels(frontend.readStillImage());
+            const auto ink = inkPixels(stillImage(frontend));
             EXPECT_GT(ink, before / 2) << (select ? "select" : "unselect") << " frame " << frame << " drew " << ink
                                        << " of " << before << " road pixels";
         }
@@ -281,7 +288,7 @@ TEST(PaintChangeFrames, SharedBucketGroupBandsNeverDrop) {
         loop.runOnce();
         frontend.renderFrame();
         if (map.isFullyLoaded()) {
-            before = inkPixels(frontend.readStillImage());
+            before = inkPixels(stillImage(frontend));
         }
     }
     ASSERT_GT(before, 0u) << "the roads never drew";
@@ -302,7 +309,7 @@ TEST(PaintChangeFrames, SharedBucketGroupBandsNeverDrop) {
         for (int frame = 0; frame < 40; ++frame) {
             loop.runOnce();
             frontend.renderFrame();
-            const auto ink = inkPixels(frontend.readStillImage());
+            const auto ink = inkPixels(stillImage(frontend));
             EXPECT_GT(ink, before / 2) << (select ? "select" : "unselect") << " frame " << frame << " drew " << ink
                                        << " of " << before << " road pixels";
         }
@@ -339,7 +346,7 @@ TEST(PaintChangeFrames, DimWithCameraJumpNeverDropsVectorTileLines) {
         loop.runOnce();
         frontend.renderFrame();
         if (map.isFullyLoaded()) {
-            before = inkPixels(frontend.readStillImage());
+            before = inkPixels(stillImage(frontend));
         }
     }
     ASSERT_GT(before, 0u) << "the roads never drew";
@@ -363,7 +370,7 @@ TEST(PaintChangeFrames, DimWithCameraJumpNeverDropsVectorTileLines) {
         for (int frame = 0; frame < 60; ++frame) {
             loop.runOnce();
             frontend.renderFrame();
-            const auto ink = inkPixels(frontend.readStillImage());
+            const auto ink = inkPixels(stillImage(frontend));
             settled = ink;
             EXPECT_GT(ink, 0u) << (select ? "select" : "unselect") << " at zoom " << zooms[round] << ", frame " << frame
                                << " drew no road at all";
@@ -401,7 +408,7 @@ TEST(PaintChangeFrames, DimDoesNotRefetchTiles) {
         loop.runOnce();
         frontend.renderFrame();
         if (map.isFullyLoaded()) {
-            before = inkPixels(frontend.readStillImage());
+            before = inkPixels(stillImage(frontend));
         }
     }
     ASSERT_GT(before, 0u) << "the roads never drew";

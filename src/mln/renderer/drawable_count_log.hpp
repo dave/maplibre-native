@@ -17,7 +17,8 @@ struct DrawableCountLog {
     std::size_t emptyBucket = 0;
 
     static bool enabledFor(const std::string& layerID) {
-        static const char* filter = std::getenv("MLN_LOG_DRAWABLE_COUNTS");
+        static const char* filter = std::getenv(
+            "MLN_LOG_DRAWABLE_COUNTS"); // NOLINT(concurrency-mt-unsafe): read once, at first use
         if (!filter || !*filter) {
             return false;
         }
