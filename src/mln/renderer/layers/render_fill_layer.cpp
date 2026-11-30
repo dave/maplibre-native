@@ -13,6 +13,9 @@
 #include <mln/renderer/layer_group.hpp>
 #include <mln/renderer/layers/fill_layer_tweaker.hpp>
 #include <mln/renderer/paint_parameters.hpp>
+#include <mln/renderer/drawable_count_log.hpp>
+
+#include <functional>
 #include <mln/renderer/render_source.hpp>
 #include <mln/renderer/render_tile.hpp>
 #include <mln/renderer/render_tree.hpp>
@@ -206,6 +209,7 @@ void RenderFillLayer::update(gfx::ShaderRegistry& shaders,
 
     if (!renderTiles || renderTiles->empty()) {
         removeAllDrawables();
+        DrawableCountLog{}.report(getID(), 0, 0, -1, lastLoggedDrawables);
         return;
     }
 
@@ -270,11 +274,24 @@ void RenderFillLayer::update(gfx::ShaderRegistry& shaders,
     fillTileLayerGroup->setStencilTiles(renderTiles);
 
     StringIDSetsPair propertiesAsUniforms;
+    DrawableCountLog drawLog;
+    // Report once the loop below has built or dropped this frame's drawables.
+    struct ReportAtEnd {
+        std::function<void()> fn;
+        ~ReportAtEnd() { fn(); }
+    } reportAtEnd{[&] {
+        drawLog.report(getID(),
+                       renderTiles->size(),
+                       fillTileLayerGroup->getDrawableCount(),
+                       static_cast<int>(renderPass),
+                       lastLoggedDrawables);
+    }};
     for (const RenderTile& tile : *renderTiles) {
         const auto& tileID = tile.getOverscaledTileID();
 
         const LayerRenderData* renderData = getRenderDataForPass(tile, renderPass);
         if (!renderData || !renderData->bucket || !renderData->bucket->hasData()) {
+            ++(renderData ? drawLog.emptyBucket : drawLog.noRenderData);
             removeTile(renderPass, tileID);
             continue;
         }

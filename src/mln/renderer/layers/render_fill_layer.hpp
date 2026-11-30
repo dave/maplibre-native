@@ -68,7 +68,8 @@ private:
 
 #if MLN_TRIANGULATE_FILL_OUTLINES
     gfx::ShaderGroupPtr outlineTriangulatedShaderGroup;
-#endif // MLN_TRIANGULATE_FILL_OUTLINES
+#endif                                   // MLN_TRIANGULATE_FILL_OUTLINES
+    std::size_t lastLoggedDrawables = 0; // DrawableCountLog
 };
 
 } // namespace mln

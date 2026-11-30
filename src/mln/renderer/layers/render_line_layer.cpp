@@ -14,6 +14,7 @@
 #include <mln/renderer/layer_group.hpp>
 #include <mln/renderer/layers/line_layer_tweaker.hpp>
 #include <mln/renderer/paint_parameters.hpp>
+#include <mln/renderer/drawable_count_log.hpp>
 #include <mln/renderer/render_source.hpp>
 #include <mln/renderer/render_static_data.hpp>
 #include <mln/renderer/render_target.hpp>
@@ -606,6 +607,7 @@ void RenderLineLayer::update(gfx::ShaderRegistry& shaders,
 
     if (!renderTiles || renderTiles->empty()) {
         removeAllDrawables();
+        DrawableCountLog{}.report(getID(), 0, 0, -1, lastLoggedDrawables);
         if (glowMode) {
             setGlowLive(false, changes);
         }
@@ -715,17 +717,20 @@ void RenderLineLayer::update(gfx::ShaderRegistry& shaders,
     };
 
     StringIDSetsPair propertiesAsUniforms;
+    DrawableCountLog drawLog;
     for (const RenderTile& tile : *renderTiles) {
         const auto& tileID = tile.getOverscaledTileID();
 
         const LayerRenderData* renderData = getRenderDataForPass(tile, renderPass);
         if (!renderData) {
+            ++drawLog.noRenderData;
             removeTile(renderPass, tileID);
             continue;
         }
 
         auto& bucket = static_cast<LineBucket&>(*renderData->bucket);
         if (!bucket.sharedTriangles->elements()) {
+            ++drawLog.emptyBucket;
             removeTile(renderPass, tileID);
             continue;
         }
@@ -939,6 +944,11 @@ void RenderLineLayer::update(gfx::ShaderRegistry& shaders,
         // The offscreen passes run only while the glow has something to draw.
         setGlowLive(tileLayerGroup->getDrawableCount() > 0, changes);
     }
+    drawLog.report(getID(),
+                   renderTiles->size(),
+                   tileLayerGroup->getDrawableCount(),
+                   static_cast<int>(renderPass),
+                   lastLoggedDrawables);
 }
 
 } // namespace mln

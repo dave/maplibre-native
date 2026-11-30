@@ -108,6 +108,7 @@ private:
 
     bool glowMode = false;
     bool glowLive = false;
+    std::size_t lastLoggedDrawables = 0; // DrawableCountLog
     std::array<RenderTargetPtr, 3> glowTargets;
     gfx::ShaderProgramBasePtr glowShader;
     std::array<std::shared_ptr<LayerTweaker>, 3> glowTweakers; // [0] composite, [1] horizontal, [2] vertical
