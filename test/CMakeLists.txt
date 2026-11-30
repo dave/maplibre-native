@@ -32,6 +32,7 @@ add_library(
     ${PROJECT_SOURCE_DIR}/test/renderer/feature_tracking.test.cpp
     ${PROJECT_SOURCE_DIR}/test/renderer/image_manager.test.cpp
     ${PROJECT_SOURCE_DIR}/test/renderer/line_glow.test.cpp
+    ${PROJECT_SOURCE_DIR}/test/renderer/paint_change_frames.test.cpp
     ${PROJECT_SOURCE_DIR}/test/renderer/offscreen_texture_stats.test.cpp
     ${PROJECT_SOURCE_DIR}/test/renderer/pattern_atlas.test.cpp
     ${PROJECT_SOURCE_DIR}/test/renderer/symbol_offset_pack.test.cpp
