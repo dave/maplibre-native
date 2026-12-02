@@ -30,6 +30,10 @@ private:
 
     void reloadTiles(jni::JNIEnv&, jni::jint filter);
 
+    void setHoldLayouts(jni::JNIEnv&, jni::jboolean hold);
+
+    jni::jboolean getHoldLayouts(jni::JNIEnv&);
+
     jni::Local<jni::Object<Source>> createJavaPeer(jni::JNIEnv&);
 
 }; // class VectorSource

@@ -234,6 +234,22 @@ class VectorSource : Source {
         nativeReloadTiles(filter.nativeValue)
     }
 
+    /**
+     * When true, re-parsed layouts for already-drawn tiles are held aside
+     * instead of replacing the drawn layout tile-by-tile. Setting back to false
+     * lands every held layout together on the next frame.
+     * Core: `mln::style::TileSource::setHoldLayouts`.
+     */
+    var holdLayouts: Boolean
+        get() {
+            checkThread()
+            return nativeGetHoldLayouts()
+        }
+        set(value) {
+            checkThread()
+            nativeSetHoldLayouts(value)
+        }
+
     @Keep
     protected external fun initialize(layerId: String?, payload: Any?)
 
@@ -249,6 +265,12 @@ class VectorSource : Source {
 
     @Keep
     private external fun nativeReloadTiles(filter: Int)
+
+    @Keep
+    private external fun nativeSetHoldLayouts(hold: Boolean)
+
+    @Keep
+    private external fun nativeGetHoldLayouts(): Boolean
 
     @Keep
     private external fun querySourceFeatures(sourceLayerId: Array<String>, filter: Array<Any>?): Array<Feature>

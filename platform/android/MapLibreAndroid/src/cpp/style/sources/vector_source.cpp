@@ -57,6 +57,14 @@ void VectorSource::reloadTiles(jni::JNIEnv&, jni::jint filter) {
     source.as<mln::style::VectorSource>()->reloadTiles(static_cast<mln::style::ReloadFilter>(filter));
 }
 
+void VectorSource::setHoldLayouts(jni::JNIEnv&, jni::jboolean hold) {
+    source.as<mln::style::VectorSource>()->setHoldLayouts(static_cast<bool>(hold));
+}
+
+jni::jboolean VectorSource::getHoldLayouts(jni::JNIEnv&) {
+    return static_cast<jni::jboolean>(source.as<mln::style::VectorSource>()->getHoldLayouts());
+}
+
 jni::Local<jni::Object<Source>> VectorSource::createJavaPeer(jni::JNIEnv& env) {
     static auto& javaClass = jni::Class<VectorSource>::Singleton(env);
     static auto constructor = javaClass.GetConstructor<jni::jlong>(env);
@@ -79,7 +87,9 @@ void VectorSource::registerNative(jni::JNIEnv& env) {
                                           METHOD(&VectorSource::querySourceFeatures, "querySourceFeatures"),
                                           METHOD(&VectorSource::getURL, "nativeGetUrl"),
                                           METHOD(&VectorSource::reloadEmptyTiles, "nativeReloadEmptyTiles"),
-                                          METHOD(&VectorSource::reloadTiles, "nativeReloadTiles"));
+                                          METHOD(&VectorSource::reloadTiles, "nativeReloadTiles"),
+                                          METHOD(&VectorSource::setHoldLayouts, "nativeSetHoldLayouts"),
+                                          METHOD(&VectorSource::getHoldLayouts, "nativeGetHoldLayouts"));
 }
 
 } // namespace android
