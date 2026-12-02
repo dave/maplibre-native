@@ -10,6 +10,9 @@ TileSource::Impl::Impl(SourceType sourceType, std::string id_, uint16_t tileSize
 TileSource::Impl::Impl(const Impl& other, Tileset tileset_)
     : Source::Impl(other),
       tileset(std::move(tileset_)),
+      emptyTileReloads(other.emptyTileReloads),
+      failedTileReloads(other.failedTileReloads),
+      holdLayouts(other.holdLayouts),
       tileSize(other.tileSize) {}
 
 uint16_t TileSource::Impl::getTileSize() const {

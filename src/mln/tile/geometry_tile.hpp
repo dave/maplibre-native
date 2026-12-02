@@ -32,6 +32,10 @@ public:
     /// layout at or below it, at once (`GeoJSONSource::setLandingLimit`).
     void setLandingLimit(std::optional<uint64_t>);
 
+    /// When true and this tile already has a drawn layout, new re-parsed
+    /// layouts are kept aside until released (`TileSource::setHoldLayouts`).
+    void setHoldLayouts(bool hold);
+
     /// A new source object under the same id counts its generations from low
     /// again: the drawn body and the old object's released bodies count as
     /// generation 0, a body it held above its limit never lands (its layouts
@@ -210,6 +214,8 @@ private:
     std::optional<uint64_t> landingLimit;
     uint64_t landedGeneration = 0;
     std::map<uint64_t, std::shared_ptr<LayoutResult>> keptResults;
+    bool holdLayouts = false;
+    std::shared_ptr<LayoutResult> heldLayout;
     void land(std::shared_ptr<LayoutResult>&&, uint64_t generation);
     void freeLayout(std::shared_ptr<LayoutResult>&&);
 

@@ -297,6 +297,13 @@ MLN_EXPORT
 - (BOOL)resetFeatureStatesForSourceLayerID:(NSString *)sourceLayerID
     NS_SWIFT_NAME(resetFeatureStates(sourceLayerID:));
 
+/**
+ When `YES`, re-parsed tile layouts for already-drawn tiles are held aside
+ instead of replacing the drawn layout tile-by-tile. Setting back to `NO`
+ lands every held layout together on the next frame.
+ */
+@property (nonatomic) BOOL holdLayouts;
+
 @end
 
 NS_ASSUME_NONNULL_END

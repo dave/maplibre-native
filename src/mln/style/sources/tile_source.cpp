@@ -106,6 +106,18 @@ void TileSource::reloadTiles(ReloadFilter filter) {
     observer->onSourceChanged(*this);
 }
 
+void TileSource::setHoldLayouts(bool hold) {
+    if (impl().holdLayouts == hold) return;
+    auto newImpl = makeMutable<Impl>(impl());
+    newImpl->holdLayouts = hold;
+    baseImpl = std::move(newImpl);
+    observer->onSourceChanged(*this);
+}
+
+bool TileSource::getHoldLayouts() const {
+    return impl().holdLayouts;
+}
+
 void TileSource::setTilesetOverrides(Tileset&) {
     // Default empty implementation, subclasses can override
 }

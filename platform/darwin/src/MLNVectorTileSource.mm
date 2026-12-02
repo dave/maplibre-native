@@ -223,4 +223,14 @@ static NSArray *const MLNMapboxStreetsAlternativeLanguages = @[
          [identifiers containsObject:@"mapbox.mapbox-streets-v7"];
 }
 
+- (BOOL)holdLayouts {
+  MLNAssertStyleSourceIsValid();
+  return self.rawSource->getHoldLayouts();
+}
+
+- (void)setHoldLayouts:(BOOL)holdLayouts {
+  MLNAssertStyleSourceIsValid();
+  self.rawSource->setHoldLayouts(holdLayouts);
+}
+
 @end

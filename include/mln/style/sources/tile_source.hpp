@@ -43,6 +43,12 @@ public:
     /// again when the view needs it.
     void reloadTiles(ReloadFilter filter);
 
+    /// When true, already-drawn vector tiles keep their current layout aside
+    /// while layer-change re-parses finish, instead of flipping tile by tile.
+    /// Setting back to false lands every held layout together on the next frame.
+    void setHoldLayouts(bool hold);
+    bool getHoldLayouts() const;
+
 protected:
     Mutable<Source::Impl> createMutable() const noexcept final;
     virtual void setTilesetOverrides(Tileset& tileset);

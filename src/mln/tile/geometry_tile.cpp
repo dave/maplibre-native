@@ -257,6 +257,10 @@ GeometryTile::~GeometryTile() {
                 [result_{std::move(kept.second)}]() { result_->dynamicTextureAtlas->removeUnusedDynamicTextures(); });
         }
     }
+    if (heldLayout) {
+        threadPool.runOnRenderThread(
+            [result_{std::move(heldLayout)}]() { result_->dynamicTextureAtlas->removeUnusedDynamicTextures(); });
+    }
 }
 
 void GeometryTile::cancel() {
@@ -494,6 +498,15 @@ void GeometryTile::onLayout(std::shared_ptr<LayoutResult>&& result, const uint64
         onLayoutTaken();
         return;
     }
+    if (holdLayouts && layoutResult) {
+        if (heldLayout) {
+            freeLayout(std::move(heldLayout));
+        }
+        heldLayout = std::move(result);
+        observer->onTileChanged(*this);
+        onLayoutTaken();
+        return;
+    }
     landedGeneration = generation;
     renderable = true;
 
@@ -560,6 +573,15 @@ void GeometryTile::setLandingLimit(std::optional<uint64_t> limit) {
         land(std::move(result), generation);
     } else {
         freeLayout(std::move(result));
+    }
+}
+
+void GeometryTile::setHoldLayouts(bool hold) {
+    if (hold == holdLayouts) return;
+    holdLayouts = hold;
+    if (!holdLayouts && heldLayout) {
+        auto result = std::move(heldLayout);
+        land(std::move(result), landedGeneration);
     }
 }
 

@@ -22,6 +22,10 @@ void RenderVectorSource::updateInternal(const Tileset& tileset,
                                         const bool needsRendering,
                                         const bool needsRelayout,
                                         const TileParameters& parameters) {
+    const bool holdLayouts = static_cast<const style::TileSource::Impl&>(*baseImpl).holdLayouts;
+    for (auto& pair : tilePyramid.getTiles()) {
+        static_cast<VectorTile*>(pair.second.get())->setHoldLayouts(holdLayouts);
+    }
     tilePyramid.update(layers,
                        needsRendering,
                        needsRelayout,
@@ -38,13 +42,16 @@ void RenderVectorSource::updateInternal(const Tileset& tileset,
                                    isMLT = (impl->tileset->vectorEncoding == Tileset::VectorEncoding::MLT);
                                }
                            }
+                           std::unique_ptr<VectorTile> tile;
                            if (isMLT && *isMLT) {
-                               return std::make_unique<VectorMLTTile>(
+                               tile = std::make_unique<VectorMLTTile>(
                                    tileID, baseImpl->id, parameters, tileset, observer_, fastPFOREnabled);
                            } else {
-                               return std::make_unique<VectorMVTTile>(
+                               tile = std::make_unique<VectorMVTTile>(
                                    tileID, baseImpl->id, parameters, tileset, observer_);
                            }
+                           tile->setHoldLayouts(holdLayouts);
+                           return tile;
                        });
 }
 

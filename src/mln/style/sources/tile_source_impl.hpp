@@ -21,6 +21,7 @@ public:
     /// render source asks those tiles again when a count changes.
     uint64_t emptyTileReloads = 0;
     uint64_t failedTileReloads = 0;
+    bool holdLayouts = false;
 
 private:
     uint16_t tileSize;
