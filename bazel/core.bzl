@@ -98,6 +98,7 @@ MLN_GENERATED_OPENGL_SHADER_HEADERS = [
     "include/mln/shaders/gl/heatmap.hpp",
     "include/mln/shaders/gl/heatmap_texture.hpp",
     "include/mln/shaders/gl/line_glow_blur.hpp",
+    "include/mln/shaders/gl/line_glow_coverage.hpp",
     "include/mln/shaders/gl/line_glow_outside.hpp",
     "include/mln/shaders/gl/hillshade_prepare.hpp",
     "include/mln/shaders/gl/hillshade.hpp",

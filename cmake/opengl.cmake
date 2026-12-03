@@ -36,6 +36,7 @@ list(APPEND
         ${PROJECT_SOURCE_DIR}/include/mln/shaders/gl/heatmap.hpp
         ${PROJECT_SOURCE_DIR}/include/mln/shaders/gl/heatmap_texture.hpp
         ${PROJECT_SOURCE_DIR}/include/mln/shaders/gl/line_glow_blur.hpp
+        ${PROJECT_SOURCE_DIR}/include/mln/shaders/gl/line_glow_coverage.hpp
         ${PROJECT_SOURCE_DIR}/include/mln/shaders/gl/line_glow_outside.hpp
         ${PROJECT_SOURCE_DIR}/include/mln/shaders/gl/hillshade_prepare.hpp
         ${PROJECT_SOURCE_DIR}/include/mln/shaders/gl/hillshade.hpp
