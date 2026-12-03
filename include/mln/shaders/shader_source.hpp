@@ -28,6 +28,8 @@ enum class BuiltIn {
     FillExtrusionPatternInstancedShader,
     HeatmapShader,
     LineGlowBlurShader,
+    LineGlowCoverageShader,
+    LineGlowOutsideShader,
     HeatmapTextureShader,
     HillshadePrepareShader,
     ColorReliefShader,

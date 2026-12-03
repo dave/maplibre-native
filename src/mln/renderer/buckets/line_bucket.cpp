@@ -1,11 +1,14 @@
+#include <mln/gfx/fill_generator.hpp>
 #include <mln/renderer/buckets/line_bucket.hpp>
 #include <mln/renderer/bucket_parameters.hpp>
 #include <mln/style/layers/line_layer_impl.hpp>
 #include <mln/util/math.hpp>
+#include <mln/util/logging.hpp>
 #include <mln/util/constants.hpp>
 #include <mln/gfx/polyline_generator.hpp>
 
 #include <cassert>
+#include <limits>
 #include <utility>
 
 namespace mln {
@@ -36,6 +39,26 @@ void LineBucket::addFeature(const GeometryTileFeature& feature,
                             const PatternLayerMap& patternDependencies,
                             std::size_t index,
                             const CanonicalTileID& canonical) {
+    if (layout.get<LineGlowOutside>()) {
+        if (feature.getType() != FeatureType::Polygon) {
+            return;
+        }
+        // The fill generator uses 16-bit indices per polygon. Skip an oversized
+        // feature's glow as a whole so it cannot abort the tile or draw unmasked.
+        std::size_t count = 0;
+        for (const auto& ring : geometryCollection) {
+            count += ring.size();
+            if (count > std::numeric_limits<uint16_t>::max()) {
+                Log::Warning(Event::Render, "line-glow-outside: polygon exceeds coverage mesh index limit");
+                return;
+            }
+        }
+        if (!glowCoverage) {
+            glowCoverage = std::make_unique<GlowCoverage>();
+        }
+        gfx::generateFillBuffers(
+            geometryCollection, *glowCoverage->vertices, glowCoverage->triangles, glowCoverage->segments);
+    }
     const auto vertexOffset = vertices.elements();
 
     for (auto& line : geometryCollection) {

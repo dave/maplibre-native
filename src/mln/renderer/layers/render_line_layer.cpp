@@ -109,6 +109,26 @@ private:
     std::array<float, 2> direction;
 };
 
+class LineGlowCoverageTweaker final : public LayerTweaker {
+public:
+    LineGlowCoverageTweaker(std::string id, Immutable<style::LayerProperties> properties)
+        : LayerTweaker(std::move(id), std::move(properties)) {}
+
+    void execute(LayerGroupBase& group, const PaintParameters& parameters) override {
+        const auto& evaluated = static_cast<const LineLayerProperties&>(*evaluatedProperties).evaluated;
+        static_cast<TileLayerGroup&>(group).visitDrawables([&](gfx::Drawable& drawable) {
+            const auto matrix = util::cast<float>(getTileMatrix(drawable.getTileID()->toUnwrapped(),
+                                                                parameters,
+                                                                evaluated.get<LineTranslate>(),
+                                                                evaluated.get<LineTranslateAnchor>(),
+                                                                false,
+                                                                false,
+                                                                drawable));
+            drawable.mutableUniformBuffers().createOrUpdate(idLineGlowCoverageUBO, &matrix, parameters.context);
+        });
+    }
+};
+
 } // namespace
 
 RenderLineLayer::RenderLineLayer(Immutable<style::LineLayer::Impl> _impl)
@@ -158,6 +178,9 @@ void RenderLineLayer::evaluate(const PropertyEvaluationParameters& parameters) {
     properties->renderPasses = mln::underlying_type(passes);
     evaluatedProperties = std::move(properties);
 
+    if (glowCoverageTweaker) {
+        glowCoverageTweaker->updateProperties(evaluatedProperties);
+    }
     for (const auto& glowTweaker : glowTweakers) {
         if (glowTweaker) {
             glowTweaker->updateProperties(evaluatedProperties);
@@ -411,6 +434,13 @@ void RenderLineLayer::activateGlowTargets(bool activate, UniqueChangeRequestVec&
             changes.emplace_back(std::make_unique<RemoveRenderTargetRequest>(target));
         }
     }
+    if (glowCoverageTarget) {
+        if (activate) {
+            changes.emplace_back(std::make_unique<AddRenderTargetRequest>(glowCoverageTarget));
+        } else {
+            changes.emplace_back(std::make_unique<RemoveRenderTargetRequest>(glowCoverageTarget));
+        }
+    }
 }
 
 void RenderLineLayer::markLayerRenderable(bool willRender, UniqueChangeRequestVec& changes) {
@@ -442,6 +472,10 @@ void RenderLineLayer::layerRemoved(UniqueChangeRequestVec& changes) {
 
 std::size_t RenderLineLayer::removeTile(RenderPass renderPass, const OverscaledTileID& tileID) {
     if (glowMode) {
+        if (glowCoverageTarget) {
+            const auto& group = glowCoverageTarget->getLayerGroup(0);
+            static_cast<TileLayerGroup&>(*group).removeDrawables(renderPass, tileID);
+        }
         if (glowTargets[0]) {
             auto* group = static_cast<TileLayerGroup*>(glowTargets[0]->getLayerGroup(0).get());
             const auto n = group->removeDrawables(renderPass, tileID).size();
@@ -456,6 +490,9 @@ std::size_t RenderLineLayer::removeTile(RenderPass renderPass, const OverscaledT
 std::size_t RenderLineLayer::removeAllDrawables() {
     if (!glowMode) {
         return RenderLayer::removeAllDrawables();
+    }
+    if (glowCoverageTarget) {
+        glowCoverageTarget->getLayerGroup(0)->clearDrawables();
     }
     // Glow mode: remove the line drawables only. The blur and composite quads are built once, with the
     // render targets, and must survive a frame with no tiles, or the glow never draws again.
@@ -480,6 +517,8 @@ void RenderLineLayer::teardownGlow(UniqueChangeRequestVec& changes) {
     for (auto& target : glowTargets) {
         target.reset();
     }
+    glowCoverageTarget.reset();
+    glowCoverageTweaker.reset();
     for (auto& tweaker : glowTweakers) {
         tweaker.reset();
     }
@@ -492,7 +531,8 @@ gfx::UniqueDrawable makeGlowQuad(gfx::Context& context,
                                  const gfx::ShaderProgramBasePtr& shader,
                                  const gfx::Texture2DPtr& source,
                                  const gfx::ColorMode& colorMode,
-                                 const SegmentVector& segments) {
+                                 const SegmentVector& segments,
+                                 const gfx::Texture2DPtr& coverage = nullptr) {
     const auto vertices = std::make_shared<gfx::VertexVector<HeatmapTextureLayoutVertex>>(
         RenderStaticData::heatmapTextureVertices());
 
@@ -515,6 +555,9 @@ gfx::UniqueDrawable makeGlowQuad(gfx::Context& context,
     builder->setSegments(
         gfx::Triangles(), RenderStaticData::quadTriangleIndices().vector(), segments.data(), segments.size());
     builder->setTexture(source, idLineGlowImageTexture);
+    if (coverage) {
+        builder->setTexture(coverage, idLineGlowCoverageTexture);
+    }
     builder->flush(context);
     auto drawables = builder->clearDrawables();
     assert(drawables.size() == 1);
@@ -533,6 +576,12 @@ bool RenderLineLayer::updateGlow(gfx::ShaderRegistry& shaders,
     const Size size{std::max(1u, static_cast<uint32_t>(viewport.width * glowScale)),
                     std::max(1u, static_cast<uint32_t>(viewport.height * glowScale))};
 
+    const Size coverageSize{std::max(1u, static_cast<uint32_t>(viewport.width * pixelRatio)),
+                            std::max(1u, static_cast<uint32_t>(viewport.height * pixelRatio))};
+    if (glowCoverageTarget && glowCoverageTarget->getTexture()->getSize() != coverageSize) {
+        teardownGlow(changes);
+    }
+
     if (!glowShader) {
         glowShader = context.getGenericShader(shaders, "LineGlowBlurShader");
         if (!glowShader) {
@@ -542,6 +591,27 @@ bool RenderLineLayer::updateGlow(gfx::ShaderRegistry& shaders,
     }
 
     if (!glowTargets[0]) {
+        if (glowOutside) {
+            glowCoverageShader = context.getGenericShader(shaders, "LineGlowCoverageShader");
+            glowOutsideShader = context.getGenericShader(shaders, "LineGlowOutsideShader");
+            if (!glowCoverageShader || !glowOutsideShader) {
+                Log::Error(Event::Render, "line-glow-outside: missing coverage or composite shader");
+                return false;
+            }
+            glowCoverageTarget = context.createRenderTarget(coverageSize, gfx::TextureChannelDataType::UnsignedByte);
+            if (!glowCoverageTarget) {
+                Log::Error(Event::Render, "line-glow-outside: no coverage target");
+                return false;
+            }
+            glowCoverageTarget->setClearColor(Color{0.f, 0.f, 0.f, 0.f});
+            glowCoverageTarget->getTexture()->setSamplerConfiguration({.filter = gfx::TextureFilterType::Nearest,
+                                                                       .wrapU = gfx::TextureWrapType::Clamp,
+                                                                       .wrapV = gfx::TextureWrapType::Clamp});
+            auto group = context.createTileLayerGroup(0, 64, getID());
+            glowCoverageTweaker = std::make_shared<LineGlowCoverageTweaker>(getID(), evaluatedProperties);
+            group->addLayerTweaker(glowCoverageTweaker);
+            glowCoverageTarget->addLayerGroup(std::move(group), /*replace=*/true);
+        }
         if (glowSegments.empty()) {
             glowSegments = RenderStaticData::heatmapTextureSegments();
         }
@@ -582,8 +652,12 @@ bool RenderLineLayer::updateGlow(gfx::ShaderRegistry& shaders,
         glowTweakers[0] = std::make_shared<LineGlowBlurTweaker>(
             getID(), evaluatedProperties, glowTargets[2]->getTexture(), std::array<float, 2>{0.f, 0.f});
         composite->addLayerTweaker(glowTweakers[0]);
-        composite->addDrawable(makeGlowQuad(
-            context, glowShader, glowTargets[2]->getTexture(), gfx::ColorMode::alphaBlended(), glowSegments));
+        composite->addDrawable(makeGlowQuad(context,
+                                            glowOutside ? glowOutsideShader : glowShader,
+                                            glowTargets[2]->getTexture(),
+                                            gfx::ColorMode::alphaBlended(),
+                                            glowSegments,
+                                            glowCoverageTarget ? glowCoverageTarget->getTexture() : nullptr));
         composite->setEnabled(false);
         setLayerGroup(std::move(composite), changes);
     }
@@ -616,9 +690,12 @@ void RenderLineLayer::update(gfx::ShaderRegistry& shaders,
 
     const bool wantGlow =
         static_cast<const LineLayerProperties&>(*evaluatedProperties).evaluated.get<LineGlowRadius>() > 0.f;
-    if (wantGlow != glowMode) {
+    const auto& outside = impl_cast(baseImpl).layout.get<LineGlowOutside>();
+    const bool wantOutside = wantGlow && outside.isConstant() && outside.asConstant();
+    if (wantGlow != glowMode || wantOutside != glowOutside) {
         teardownGlow(changes);
         glowMode = wantGlow;
+        glowOutside = wantOutside;
     }
 
     TileLayerGroup* tileLayerGroup = nullptr;
@@ -658,6 +735,15 @@ void RenderLineLayer::update(gfx::ShaderRegistry& shaders,
         const auto& tileID = drawable.getTileID();
         return drawable.getRenderPass() != passes || (tileID && !hasRenderTile(*tileID));
     });
+
+    auto* coverageGroup = glowCoverageTarget ? static_cast<TileLayerGroup*>(glowCoverageTarget->getLayerGroup(0).get())
+                                             : nullptr;
+    if (coverageGroup) {
+        coverageGroup->removeDrawablesIf([&](gfx::Drawable& drawable) {
+            const auto& tileID = drawable.getTileID();
+            return drawable.getRenderPass() != passes || (tileID && !hasRenderTile(*tileID));
+        });
+    }
 
     auto createLineBuilder = [&](const std::string& name,
                                  gfx::ShaderPtr shader) -> std::unique_ptr<gfx::DrawableBuilder> {
@@ -729,7 +815,7 @@ void RenderLineLayer::update(gfx::ShaderRegistry& shaders,
         }
 
         auto& bucket = static_cast<LineBucket&>(*renderData->bucket);
-        if (!bucket.sharedTriangles->elements()) {
+        if (!bucket.sharedTriangles->elements() || (glowMode && bucket.layout.get<LineGlowOutside>() != glowOutside)) {
             ++drawLog.emptyBucket;
             removeTile(renderPass, tileID);
             continue;
@@ -756,6 +842,35 @@ void RenderLineLayer::update(gfx::ShaderRegistry& shaders,
         };
         if (updateTile(tileLayerGroup, renderPass, tileID, std::move(updateExisting))) {
             continue;
+        }
+
+        if (coverageGroup && bucket.glowCoverage && !bucket.glowCoverage->segments.empty()) {
+            const auto& coverage = *bucket.glowCoverage;
+            auto attrs = context.createVertexAttributeArray();
+            if (const auto& attr = attrs->set(idLineGlowPosVertexAttribute)) {
+                attr->setSharedRawData(coverage.vertices,
+                                       offsetof(LineBucket::GlowCoverage::Vertex, a1),
+                                       0,
+                                       sizeof(LineBucket::GlowCoverage::Vertex),
+                                       gfx::AttributeDataType::Short2);
+            }
+            auto builder = context.createDrawableBuilder("lineGlowCoverage");
+            builder->setShader(glowCoverageShader);
+            builder->setEnableDepth(false);
+            builder->setEnableStencil(false);
+            builder->setColorMode(gfx::ColorMode::unblended());
+            builder->setCullFaceMode(gfx::CullFaceMode::disabled());
+            builder->setRenderPass(renderPass);
+            builder->setVertexAttributes(std::move(attrs));
+            builder->setRawVertices({}, coverage.vertices->elements(), gfx::AttributeDataType::Short2);
+            builder->setSegments(
+                gfx::Triangles(), coverage.triangles.vector(), coverage.segments.data(), coverage.segments.size());
+            builder->flush(context);
+            for (auto& drawable : builder->clearDrawables()) {
+                drawable->setTileID(tileID);
+                drawable->setLayerTweaker(glowCoverageTweaker);
+                coverageGroup->addDrawable(renderPass, tileID, std::move(drawable));
+            }
         }
 
         const auto addDrawable = [&](std::unique_ptr<gfx::Drawable>&& drawable, LineLayerTweaker::LineType type) {

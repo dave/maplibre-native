@@ -274,6 +274,23 @@ const std::vector<TextureInfo> LineGlowBlurShaderInfo::textures = {
     TextureInfo{"u_image", idLineGlowImageTexture},
 };
 
+using LineGlowCoverageShaderInfo = ShaderInfo<BuiltIn::LineGlowCoverageShader, gfx::Backend::Type::OpenGL>;
+const std::vector<UniformBlockInfo> LineGlowCoverageShaderInfo::uniformBlocks = {
+    UniformBlockInfo{"LineGlowCoverageUBO", idLineGlowCoverageUBO},
+};
+const std::vector<AttributeInfo> LineGlowCoverageShaderInfo::attributes = {
+    AttributeInfo{"a_pos", idLineGlowPosVertexAttribute},
+};
+const std::vector<TextureInfo> LineGlowCoverageShaderInfo::textures = {};
+
+using LineGlowOutsideShaderInfo = ShaderInfo<BuiltIn::LineGlowOutsideShader, gfx::Backend::Type::OpenGL>;
+const std::vector<UniformBlockInfo> LineGlowOutsideShaderInfo::uniformBlocks = LineGlowBlurShaderInfo::uniformBlocks;
+const std::vector<AttributeInfo> LineGlowOutsideShaderInfo::attributes = LineGlowBlurShaderInfo::attributes;
+const std::vector<TextureInfo> LineGlowOutsideShaderInfo::textures = {
+    TextureInfo{"u_image", idLineGlowImageTexture},
+    TextureInfo{"u_coverage", idLineGlowCoverageTexture},
+};
+
 // Hillshade Prepare
 using HillshadePrepareShaderInfo = ShaderInfo<BuiltIn::HillshadePrepareShader, gfx::Backend::Type::OpenGL>;
 

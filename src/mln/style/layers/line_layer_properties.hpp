@@ -21,6 +21,11 @@ struct LineCap : LayoutProperty<LineCapType> {
     static LineCapType defaultValue() { return LineCapType::Butt; }
 };
 
+struct LineGlowOutside : LayoutProperty<bool> {
+    static constexpr const char *name() { return "line-glow-outside"; }
+    static bool defaultValue() { return false; }
+};
+
 struct LineJoin : DataDrivenLayoutProperty<LineJoinType> {
     static constexpr const char *name() { return "line-join"; }
     static LineJoinType defaultValue() { return LineJoinType::Miter; }
@@ -95,6 +100,7 @@ struct LineWidth : DataDrivenPaintProperty<float, attributes::width, uniforms::w
 
 class LineLayoutProperties : public Properties<
     LineCap,
+    LineGlowOutside,
     LineJoin,
     LineMiterLimit,
     LineRoundLimit,

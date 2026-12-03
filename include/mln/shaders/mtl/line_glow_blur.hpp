@@ -82,5 +82,69 @@ half4 fragment fragmentMain(FragmentStage in [[stage_in]],
 )";
 };
 
+template <>
+struct ShaderSource<BuiltIn::LineGlowCoverageShader, gfx::Backend::Type::Metal> {
+    static constexpr auto name = "LineGlowCoverageShader";
+    static constexpr auto vertexMainFunction = "vertexMain";
+    static constexpr auto fragmentMainFunction = "fragmentMain";
+    static const std::array<AttributeInfo, 1> attributes;
+    static constexpr std::array<AttributeInfo, 0> instanceAttributes{};
+    static constexpr std::array<TextureInfo, 0> textures{};
+    static constexpr auto prelude = R"(
+enum { idLineGlowCoverageUBO = drawableReservedUBOCount };
+)";
+    static constexpr auto source = R"(
+struct VertexStage {
+    short2 pos [[attribute(0)]];
+};
+vertex float4 vertexMain(VertexStage in [[stage_in]],
+                         constant float4x4& matrix [[buffer(idLineGlowCoverageUBO)]]) {
+    return matrix * float4(float2(in.pos), 0.0, 1.0);
+}
+fragment half4 fragmentMain() {
+    return half4(1.0);
+}
+)";
+};
+
+template <>
+struct ShaderSource<BuiltIn::LineGlowOutsideShader, gfx::Backend::Type::Metal> {
+    static constexpr auto name = "LineGlowOutsideShader";
+    static constexpr auto vertexMainFunction = "vertexMain";
+    static constexpr auto fragmentMainFunction = "fragmentMain";
+    static const std::array<AttributeInfo, 1> attributes;
+    static constexpr std::array<AttributeInfo, 0> instanceAttributes{};
+    static const std::array<TextureInfo, 2> textures;
+    static constexpr auto prelude = lineGlowBlurShaderPrelude;
+    static constexpr auto source = R"(
+struct VertexStage {
+    short2 pos [[attribute(0)]];
+};
+struct FragmentStage {
+    float4 position [[position, invariant]];
+    float2 uv;
+};
+FragmentStage vertex vertexMain(VertexStage in [[stage_in]]) {
+    const float2 pos = float2(in.pos);
+    return {
+        .position = float4(pos.x * 2.0 - 1.0, 1.0 - pos.y * 2.0, 0.0, 1.0),
+        .uv = pos,
+    };
+}
+half4 fragment fragmentMain(FragmentStage in [[stage_in]],
+                            device const LineGlowBlurUBO& props [[buffer(idLineGlowBlurUBO)]],
+                            texture2d<float, access::sample> image [[texture(0)]],
+                            sampler image_sampler [[sampler(0)]],
+                            texture2d<float, access::sample> coverage [[texture(1)]],
+                            sampler coverage_sampler [[sampler(1)]]) {
+#if defined(OVERDRAW_INSPECTOR)
+    return half4(1.0);
+#endif
+    return half4(image.sample(image_sampler, in.uv) *
+                 (1.0 - coverage.sample(coverage_sampler, in.uv).a) * props.opacity);
+}
+)";
+};
+
 } // namespace shaders
 } // namespace mln

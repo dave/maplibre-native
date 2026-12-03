@@ -28,6 +28,10 @@ public:
     const PropertyValue<LineCapType>& getLineCap() const;
     void setLineCap(const PropertyValue<LineCapType>&);
 
+    static PropertyValue<bool> getDefaultLineGlowOutside();
+    const PropertyValue<bool>& getLineGlowOutside() const;
+    void setLineGlowOutside(const PropertyValue<bool>&);
+
     static PropertyValue<LineJoinType> getDefaultLineJoin();
     const PropertyValue<LineJoinType>& getLineJoin() const;
     void setLineJoin(const PropertyValue<LineJoinType>&);

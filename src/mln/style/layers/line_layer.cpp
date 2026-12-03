@@ -79,6 +79,21 @@ void LineLayer::setLineCap(const PropertyValue<LineCapType>& value) {
     baseImpl = std::move(impl_);
     observer->onLayerChanged(*this);
 }
+PropertyValue<bool> LineLayer::getDefaultLineGlowOutside() {
+    return LineGlowOutside::defaultValue();
+}
+
+const PropertyValue<bool>& LineLayer::getLineGlowOutside() const {
+    return impl().layout.get<LineGlowOutside>();
+}
+
+void LineLayer::setLineGlowOutside(const PropertyValue<bool>& value) {
+    if (value == getLineGlowOutside()) return;
+    auto impl_ = mutableImpl();
+    impl_->layout.get<LineGlowOutside>() = value;
+    baseImpl = std::move(impl_);
+    observer->onLayerChanged(*this);
+}
 PropertyValue<LineJoinType> LineLayer::getDefaultLineJoin() {
     return LineJoin::defaultValue();
 }
@@ -511,6 +526,7 @@ enum class Property : uint8_t {
     LineTranslateAnchorTransition,
     LineWidthTransition,
     LineCap = kPaintPropertyCount,
+    LineGlowOutside,
     LineJoin,
     LineMiterLimit,
     LineRoundLimit,
@@ -548,6 +564,7 @@ constexpr const auto layerProperties = mapbox::eternal::hash_map<mapbox::eternal
      {"line-translate-anchor-transition", toUint8(Property::LineTranslateAnchorTransition)},
      {"line-width-transition", toUint8(Property::LineWidthTransition)},
      {"line-cap", toUint8(Property::LineCap)},
+     {"line-glow-outside", toUint8(Property::LineGlowOutside)},
      {"line-join", toUint8(Property::LineJoin)},
      {"line-miter-limit", toUint8(Property::LineMiterLimit)},
      {"line-round-limit", toUint8(Property::LineRoundLimit)},
@@ -605,6 +622,8 @@ StyleProperty getLayerProperty(const LineLayer& layer, Property property) {
             return makeStyleProperty(layer.getLineWidthTransition());
         case Property::LineCap:
             return makeStyleProperty(layer.getLineCap());
+        case Property::LineGlowOutside:
+            return makeStyleProperty(layer.getLineGlowOutside());
         case Property::LineJoin:
             return makeStyleProperty(layer.getLineJoin());
         case Property::LineMiterLimit:
@@ -773,6 +792,16 @@ std::optional<Error> LineLayer::setPropertyInternal(const std::string& name, con
         }
 
         setLineCap(*typedValue);
+        return std::nullopt;
+    }
+    if (property == Property::LineGlowOutside) {
+        Error error;
+        const auto& typedValue = convert<PropertyValue<bool>>(value, error, false, false);
+        if (!typedValue) {
+            return error;
+        }
+
+        setLineGlowOutside(*typedValue);
         return std::nullopt;
     }
     if (property == Property::LineJoin) {

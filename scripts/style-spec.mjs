@@ -211,4 +211,12 @@ modifiedReferenceSpec["paint_line"]["line-glow-radius"] = {
     "property-type": "data-constant"
 };
 
+// Viatrail: clip a polygon line's glow to the exterior of the polygon.
+modifiedReferenceSpec["layout_line"]["line-glow-outside"] = {
+    "type": "boolean",
+    "default": false,
+    "property-type": "data-constant",
+    "doc": "Internal use only"
+};
+
 export default modifiedReferenceSpec;

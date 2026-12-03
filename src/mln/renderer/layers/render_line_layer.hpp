@@ -107,6 +107,11 @@ private:
     gfx::ShaderGroupPtr linePatternShaderGroup;
 
     bool glowMode = false;
+    bool glowOutside = false;
+    RenderTargetPtr glowCoverageTarget;
+    std::shared_ptr<LayerTweaker> glowCoverageTweaker;
+    gfx::ShaderProgramBasePtr glowCoverageShader;
+    gfx::ShaderProgramBasePtr glowOutsideShader;
     bool glowLive = false;
     std::size_t lastLoggedDrawables = 0; // DrawableCountLog
     std::array<RenderTargetPtr, 3> glowTargets;

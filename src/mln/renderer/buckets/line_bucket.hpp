@@ -92,6 +92,14 @@ public:
 
     SegmentVector segments;
 
+    struct GlowCoverage {
+        using Vertex = gfx::Vertex<TypeList<attributes::pos>>;
+        std::shared_ptr<gfx::VertexVector<Vertex>> vertices = std::make_shared<gfx::VertexVector<Vertex>>();
+        gfx::IndexVector<gfx::Triangles> triangles;
+        SegmentVector segments;
+    };
+    std::unique_ptr<GlowCoverage> glowCoverage;
+
     std::map<std::string, LineBinders> paintPropertyBinders;
 
 private:

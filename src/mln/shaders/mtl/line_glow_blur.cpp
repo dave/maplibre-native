@@ -13,5 +13,17 @@ const std::array<TextureInfo, 1> LineGlowBlurShaderSource::textures = {
     TextureInfo{0, idLineGlowImageTexture},
 };
 
+using LineGlowCoverageShaderSource = ShaderSource<BuiltIn::LineGlowCoverageShader, gfx::Backend::Type::Metal>;
+const std::array<AttributeInfo, 1> LineGlowCoverageShaderSource::attributes = {
+    AttributeInfo{0, gfx::AttributeDataType::Short2, lineGlowCoverageUBOCount, idLineGlowPosVertexAttribute},
+};
+
+using LineGlowOutsideShaderSource = ShaderSource<BuiltIn::LineGlowOutsideShader, gfx::Backend::Type::Metal>;
+const std::array<AttributeInfo, 1> LineGlowOutsideShaderSource::attributes = LineGlowBlurShaderSource::attributes;
+const std::array<TextureInfo, 2> LineGlowOutsideShaderSource::textures = {
+    TextureInfo{0, idLineGlowImageTexture},
+    TextureInfo{1, idLineGlowCoverageTexture},
+};
+
 } // namespace shaders
 } // namespace mln

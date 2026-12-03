@@ -137,6 +137,11 @@ enum {
 };
 
 enum {
+    idLineGlowCoverageUBO = drawableReservedUBOCount,
+    lineGlowCoverageUBOCount
+};
+
+enum {
     idHillshadeEvaluatedPropsUBO = getEnumValue(hillshadeLayerSSBOCount, layerUBOStartId),
     hillshadeLayerUBOCount
 };
@@ -333,6 +338,7 @@ enum {
 
 enum {
     idLineGlowImageTexture,
+    idLineGlowCoverageTexture,
     lineGlowTextureCount
 };
 

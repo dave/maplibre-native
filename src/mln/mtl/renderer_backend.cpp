@@ -109,6 +109,8 @@ void RendererBackend::initShaders(gfx::ShaderRegistry& shaders, const ProgramPar
                   shaders::BuiltIn::LineShader,
                   shaders::BuiltIn::LineGradientShader,
                   shaders::BuiltIn::LineGlowBlurShader,
+                  shaders::BuiltIn::LineGlowCoverageShader,
+                  shaders::BuiltIn::LineGlowOutsideShader,
                   shaders::BuiltIn::LineSDFShader,
                   shaders::BuiltIn::LineGradientSDFShader,
                   shaders::BuiltIn::LinePatternShader,
