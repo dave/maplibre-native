@@ -46,6 +46,12 @@ public:
     gfx::ShaderPtr getOrCreateShader(gfx::Context& gfxContext,
                                      const StringIDSetsPair& propertiesAsUniforms,
                                      std::string_view /*firstAttribName*/) override {
+        return getOrCreateShaderWithPolicy(gfxContext, propertiesAsUniforms, false);
+    }
+
+    gfx::ShaderPtr getOrCreateShaderWithPolicy(gfx::Context& gfxContext,
+                                               const StringIDSetsPair& propertiesAsUniforms,
+                                               bool recoverable) {
         using ShaderSource = shaders::ShaderSource<ShaderID, gfx::Backend::Type::Metal>;
         constexpr auto& name = ShaderSource::name;
         constexpr auto& prelude = ShaderSource::prelude;
@@ -65,11 +71,17 @@ public:
 
             auto& context = static_cast<Context&>(gfxContext);
             const auto shaderSource = std::string(shaders::prelude) + prelude + source;
-            shader = context.createProgram(
-                ShaderID, shaderName, shaderSource, vertMain, fragMain, programParameters, additionalDefines);
-            assert(shader);
+            shader = context.createProgram(ShaderID,
+                                           shaderName,
+                                           shaderSource,
+                                           vertMain,
+                                           fragMain,
+                                           programParameters,
+                                           additionalDefines,
+                                           recoverable);
+            assert(shader || recoverable);
             if (!shader || !registerShader(shader, shaderName)) {
-                assert(false);
+                assert(recoverable);
                 Log::Error(Event::Shader, "Failed to register " + shaderName + " with shader group!");
                 return nullptr;
             }

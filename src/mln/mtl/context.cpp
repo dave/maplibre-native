@@ -18,6 +18,7 @@
 #include <mln/renderer/render_static_data.hpp>
 #include <mln/renderer/render_target.hpp>
 #include <mln/shaders/mtl/clipping_mask.hpp>
+#include <mln/shaders/mtl/shader_group.hpp>
 #include <mln/shaders/mtl/shader_program.hpp>
 #include <mln/shaders/program_parameters.hpp>
 #include <mln/util/traits.hpp>
@@ -94,7 +95,8 @@ UniqueShaderProgram Context::createProgram(shaders::BuiltIn shaderID,
                                            const std::string_view vertexName,
                                            const std::string_view fragmentName,
                                            const ProgramParameters& programParameters,
-                                           const mln::unordered_map<std::string, std::string>& additionalDefines) {
+                                           const mln::unordered_map<std::string, std::string>& additionalDefines,
+                                           const bool recoverable) {
     const auto pool = NS::TransferPtr(NS::AutoreleasePool::alloc()->init());
 
     // No NSMutableDictionary?
@@ -150,7 +152,7 @@ UniqueShaderProgram Context::createProgram(shaders::BuiltIn shaderID,
         const auto errStr = (errPtr && errPtr[0]) ? ": " + std::string(errPtr) : std::string();
         Log::Error(Event::Shader, name + " compile failed" + errStr);
         observer->onShaderCompileFailed(shaderID, gfx::Backend::Type::Metal, defineStr);
-        assert(false);
+        assert(recoverable);
         return nullptr;
     }
 
@@ -160,7 +162,7 @@ UniqueShaderProgram Context::createProgram(shaders::BuiltIn shaderID,
     if (!vertexFunction) {
         Log::Error(Event::Shader, name + " missing vertex function " + vertexName.data());
         observer->onShaderCompileFailed(shaderID, gfx::Backend::Type::Metal, defineStr);
-        assert(false);
+        assert(recoverable);
         return nullptr;
     }
 
@@ -173,7 +175,7 @@ UniqueShaderProgram Context::createProgram(shaders::BuiltIn shaderID,
         if (!fragmentFunction) {
             Log::Error(Event::Shader, name + " missing fragment function " + fragmentName.data());
             observer->onShaderCompileFailed(shaderID, gfx::Backend::Type::Metal, defineStr);
-            assert(false);
+            assert(recoverable);
             return nullptr;
         }
     }
@@ -313,20 +315,25 @@ bool Context::renderTileClippingMasks(gfx::RenderPass& renderPass,
                                       RenderStaticData& staticData,
                                       const std::vector<shaders::ClipUBO>& tileUBOs) {
     using ShaderClass = shaders::ShaderSource<shaders::BuiltIn::ClippingMaskProgram, gfx::Backend::Type::Metal>;
+    auto& mtlRenderPass = static_cast<mtl::RenderPass&>(renderPass);
+    const bool recoverable = mtlRenderPass.getDescriptor().recoverable;
 
     if (!clipMaskShader) {
         const auto group = staticData.shaders->getShaderGroup("ClippingMaskProgram");
         if (group) {
-            clipMaskShader = std::static_pointer_cast<gfx::ShaderProgramBase>(group->getOrCreateShader(*this, {}));
+            using ClipShaderGroup = mtl::ShaderGroup<shaders::BuiltIn::ClippingMaskProgram>;
+            const auto shader = recoverable
+                                    ? static_cast<ClipShaderGroup&>(*group).getOrCreateShaderWithPolicy(*this, {}, true)
+                                    : group->getOrCreateShader(*this, {});
+            clipMaskShader = std::static_pointer_cast<gfx::ShaderProgramBase>(shader);
         }
     }
     if (!clipMaskShader) {
-        assert(!"Failed to create shader for clip masking");
+        assert(recoverable || !"Failed to create shader for clip masking");
         return false;
     }
 
     const auto& mtlShader = static_cast<const mtl::ShaderProgram&>(*clipMaskShader);
-    auto& mtlRenderPass = static_cast<mtl::RenderPass&>(renderPass);
     const auto& encoder = mtlRenderPass.getMetalEncoder();
     const auto colorMode = gfx::ColorMode::disabled();
 
@@ -390,14 +397,14 @@ bool Context::renderTileClippingMasks(gfx::RenderPass& renderPass,
                                                  MTL::VertexStepFunctionPerVertex,
                                                  1);
         if (auto state = mtlShader.getRenderPipelineState(
-                renderable, vertDesc, colorMode, mln::util::hash(colorMode.hash(), hash))) {
+                renderable, vertDesc, colorMode, mln::util::hash(colorMode.hash(), hash), recoverable)) {
             clipMaskPipelineState = std::move(state);
         }
     }
     if (clipMaskPipelineState) {
         mtlRenderPass.setRenderPipelineState(clipMaskPipelineState);
     } else {
-        assert(!"Failed to create render pipeline state for clip masking");
+        assert(recoverable || !"Failed to create render pipeline state for clip masking");
         return false;
     }
 

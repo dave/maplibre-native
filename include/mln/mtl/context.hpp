@@ -71,7 +71,8 @@ public:
                                       std::string_view vertexName,
                                       std::string_view fragmentName,
                                       const ProgramParameters& programParameters,
-                                      const mln::unordered_map<std::string, std::string>& additionalDefines);
+                                      const mln::unordered_map<std::string, std::string>& additionalDefines,
+                                      bool recoverable = false);
 
     MTLTexturePtr createMetalTexture(MTLTextureDescriptorPtr textureDescriptor) const;
     MTLSamplerStatePtr createMetalSamplerState(MTLSamplerDescriptorPtr samplerDescriptor) const;

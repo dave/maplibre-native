@@ -15,6 +15,8 @@ public:
     std::optional<Color> clearColor;
     std::optional<float> clearDepth;
     std::optional<int32_t> clearStencil;
+    // The caller can discard this offscreen pass and suppress dependent draws.
+    bool recoverable = false;
 
     bool operator!=(const RenderPassDescriptor& other) const {
         return other.clearColor != clearColor || other.clearDepth != clearDepth || other.clearStencil != clearStencil ||

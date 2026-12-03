@@ -96,10 +96,18 @@ public:
         }
     }
 
-    void swap() override {
+    void swap() override { finishFrame(); }
+
+    bool finishFrame() {
         assert(commandBuffer);
         commandBuffer->commit();
         commandBuffer->waitUntilCompleted();
+        const bool completed = commandBuffer->status() == MTL::CommandBufferStatusCompleted;
+        discardFrame();
+        return completed;
+    }
+
+    void discardFrame() noexcept {
         commandBuffer.reset();
         renderPassDescriptor.reset();
     }
@@ -165,6 +173,14 @@ OffscreenTexture::OffscreenTexture(Context& context,
                                    bool tileStencil)
     : gfx::OffscreenTexture(
           size_, std::make_unique<OffscreenTextureResource>(context, size_, type, depth, stencil, tileStencil)) {}
+
+bool OffscreenTexture::finishFrame() {
+    return getResource<OffscreenTextureResource>().finishFrame();
+}
+
+void OffscreenTexture::discardFrame() noexcept {
+    getResource<OffscreenTextureResource>().discardFrame();
+}
 
 bool OffscreenTexture::isRenderable() {
     assert(false);

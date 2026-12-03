@@ -15,6 +15,8 @@ public:
         Context&, Size size, gfx::TextureChannelDataType type, bool depth, bool stencil, bool tileStencil = false);
 
     bool isRenderable() override;
+    bool finishFrame();
+    void discardFrame() noexcept;
 
     PremultipliedImage readStillImage() override;
     const gfx::Texture2DPtr& getTexture() override;

@@ -10,10 +10,12 @@
 #include <mln/util/logging.hpp>
 
 #if MLN_RENDER_BACKEND_METAL
+#include <mln/mtl/offscreen_texture.hpp>
 #include <mln/mtl/render_pass.hpp>
 #include <mln/mtl/renderable_resource.hpp>
 #endif
 
+#include <new>
 #include <stdexcept>
 
 namespace mln {
@@ -77,13 +79,21 @@ void RenderTarget::upload(gfx::UploadPass& uploadPass) {
     visitLayerGroups(([&](LayerGroupBase& layerGroup) { layerGroup.upload(uploadPass); }));
 }
 
-void RenderTarget::requireTileClipping(RenderTiles tiles, const LayerGroupBasePtr& composite) {
+void RenderTarget::setExteriorGlowComposite(const LayerGroupBasePtr& composite) {
+    exteriorGlowComposite.emplace(composite);
+}
+
+void RenderTarget::requireTileClipping(RenderTiles tiles) {
     assert(stencil);
     requiredStencilTiles = std::move(tiles);
-    dependentComposite = composite;
 }
 
 void RenderTarget::render(RenderOrchestrator& orchestrator, const RenderTree& renderTree, PaintParameters& parameters) {
+    const auto composite = exteriorGlowComposite ? exteriorGlowComposite->lock() : nullptr;
+    if (exteriorGlowComposite && (!composite || !composite->getEnabled())) {
+        return;
+    }
+
     std::optional<PaintParameters::ScopedTileClipping> tileClipping;
     if (stencil) {
         tileClipping.emplace(parameters);
@@ -94,43 +104,51 @@ void RenderTarget::render(RenderOrchestrator& orchestrator, const RenderTree& re
             {.renderable = *offscreenTexture,
              .clearColor = clearColor,
              .clearDepth = 1.0f,
-             .clearStencil = stencil ? std::optional<int32_t>{0} : std::nullopt});
+             .clearStencil = stencil ? std::optional<int32_t>{0} : std::nullopt,
+             .recoverable = bool(composite)});
 #if MLN_RENDER_BACKEND_OPENGL
         parameters.updateStencilBufferAvailability();
 #endif
     };
 
-    if (stencil) {
-        const auto suppressComposite = [&](const char* reason) {
-            if (auto composite = dependentComposite.lock()) {
-                composite->setEnabled(false);
-                Log::Error(Event::Render, composite->getName() + ": exterior glow tile clipping failed: " + reason);
-            } else {
-                Log::Error(Event::Render, std::string("exterior glow tile clipping failed: ") + reason);
-            }
+    const auto prepareStencil = [&] {
+        if (!stencil) {
+            return true;
+        }
+#if MLN_RENDER_BACKEND_OPENGL
+        const bool hasStencil = parameters.renderTargetHasStencilBuffer;
+#elif MLN_RENDER_BACKEND_METAL
+        const auto& descriptor = offscreenTexture->getResource<mtl::RenderableResource>().getRenderPassDescriptor();
+        const bool hasStencil = descriptor && descriptor->stencilAttachment()->texture() &&
+                                static_cast<mtl::RenderPass&>(*parameters.renderPass).getMetalEncoder();
+#else
+        constexpr bool hasStencil = false;
+#endif
+        return hasStencil && requiredStencilTiles && !requiredStencilTiles->empty() &&
+               requiredStencilTiles->size() <= PaintParameters::maxStencilValue &&
+               parameters.renderTileClippingMasks(requiredStencilTiles);
+    };
+
+    if (composite) {
+        const auto discardGlowPass = [&](const char* reason) {
+            parameters.renderPass.reset();
+#if MLN_RENDER_BACKEND_METAL
+            static_cast<mtl::OffscreenTexture&>(*offscreenTexture).discardFrame();
+#endif
+            composite->setEnabled(false);
+            Log::Error(Event::Render, composite->getName() + ": exterior glow pass failed: " + reason);
         };
         try {
             createPass();
-#if MLN_RENDER_BACKEND_OPENGL
-            const bool hasStencil = parameters.renderTargetHasStencilBuffer;
-#elif MLN_RENDER_BACKEND_METAL
-            const auto& descriptor = offscreenTexture->getResource<mtl::RenderableResource>().getRenderPassDescriptor();
-            const bool hasStencil = descriptor && descriptor->stencilAttachment()->texture() &&
-                                    static_cast<mtl::RenderPass&>(*parameters.renderPass).getMetalEncoder();
-#else
-            constexpr bool hasStencil = false;
-#endif
-            if (!hasStencil || !requiredStencilTiles || requiredStencilTiles->empty() ||
-                requiredStencilTiles->size() > PaintParameters::maxStencilValue ||
-                !parameters.renderTileClippingMasks(requiredStencilTiles)) {
-                suppressComposite("could not prepare stencil masks");
-                parameters.renderPass.reset();
-                parameters.encoder->present(*offscreenTexture);
+            if (!prepareStencil()) {
+                discardGlowPass("could not prepare stencil masks");
                 return;
             }
+        } catch (const std::bad_alloc&) {
+            discardGlowPass("could not allocate pass resources");
+            return;
         } catch (const std::runtime_error& error) {
-            parameters.renderPass.reset();
-            suppressComposite(error.what());
+            discardGlowPass(error.what());
             return;
         }
     } else {
@@ -177,9 +195,18 @@ void RenderTarget::render(RenderOrchestrator& orchestrator, const RenderTree& re
 
     parameters.context.unbindGlobalUniformBuffers(*parameters.renderPass);
     parameters.renderPass.reset();
-    parameters.encoder->present(*offscreenTexture);
-
     parameters.scissorRect = prevScissorRect;
+
+#if MLN_RENDER_BACKEND_METAL
+    if (composite) {
+        if (!static_cast<mtl::OffscreenTexture&>(*offscreenTexture).finishFrame()) {
+            composite->setEnabled(false);
+            Log::Error(Event::Render, composite->getName() + ": exterior glow Metal command buffer failed");
+        }
+        return;
+    }
+#endif
+    parameters.encoder->present(*offscreenTexture);
 }
 
 } // namespace mln

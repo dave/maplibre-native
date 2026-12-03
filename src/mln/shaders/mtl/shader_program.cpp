@@ -84,7 +84,8 @@ ShaderProgram::~ShaderProgram() noexcept = default;
 MTLRenderPipelineStatePtr ShaderProgram::getRenderPipelineState(const gfx::Renderable& renderable,
                                                                 const MTLVertexDescriptorPtr& vertexDescriptor,
                                                                 const gfx::ColorMode& colorMode,
-                                                                const std::optional<std::size_t> reuseHash) const {
+                                                                const std::optional<std::size_t> reuseHash,
+                                                                const bool recoverable) const {
     auto pool = NS::TransferPtr(NS::AutoreleasePool::alloc()->init());
 
     const auto& renderableResource = renderable.getResource<RenderableResource>();
@@ -118,12 +119,16 @@ MTLRenderPipelineStatePtr ShaderProgram::getRenderPipelineState(const gfx::Rende
                               static_cast<std::size_t>(colorFormat),
                               static_cast<std::size_t>(depthFormat.value_or(MTL::PixelFormatInvalid)),
                               static_cast<std::size_t>(stencilFormat.value_or(MTL::PixelFormatInvalid)));
-        if (auto it = renderPipelineStateCache.find(*cacheKey); it != renderPipelineStateCache.end()) {
+        if (auto it = renderPipelineStateCache.find(*cacheKey);
+            it != renderPipelineStateCache.end() && (it->second || !recoverable)) {
             return it->second;
         }
     }
 
     auto desc = NS::TransferPtr(MTL::RenderPipelineDescriptor::alloc()->init());
+    if (recoverable && !desc) {
+        return {};
+    }
     desc->setLabel(NS::String::string(shaderName.data(), NS::UTF8StringEncoding));
     desc->setVertexFunction(vertexFunction.get());
     desc->setFragmentFunction(fragmentFunction.get());
@@ -176,7 +181,10 @@ MTLRenderPipelineStatePtr ShaderProgram::getRenderPipelineState(const gfx::Rende
         const auto errPtr = error ? error->localizedDescription()->utf8String() : nullptr;
         const auto errStr = (errPtr && errPtr[0]) ? ": "s + errPtr : std::string();
         Log::Error(Event::Shader, shaderName + " newRenderPipelineState failed" + errStr);
-        assert(false);
+        assert(recoverable);
+        if (recoverable) {
+            return {};
+        }
     }
 
     if (cacheKey.has_value()) {

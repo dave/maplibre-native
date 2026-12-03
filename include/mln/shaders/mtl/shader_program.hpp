@@ -57,7 +57,8 @@ public:
     MTLRenderPipelineStatePtr getRenderPipelineState(const gfx::Renderable&,
                                                      const MTLVertexDescriptorPtr&,
                                                      const gfx::ColorMode& colorMode,
-                                                     const std::optional<std::size_t> reuseHash) const;
+                                                     const std::optional<std::size_t> reuseHash,
+                                                     bool recoverable = false) const;
 
     std::optional<size_t> getSamplerLocation(const size_t id) const override;
 

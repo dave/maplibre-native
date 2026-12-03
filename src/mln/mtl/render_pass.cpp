@@ -7,6 +7,8 @@
 
 #include <Metal/Metal.hpp>
 
+#include <stdexcept>
+
 namespace mln {
 namespace mtl {
 
@@ -28,30 +30,47 @@ RenderPass::RenderPass(CommandEncoder& commandEncoder_, const char* name, const 
                         colorTarget->setClearColor(MTL::ClearColor::Make(c.r, c.g, c.b, c.a));
                         rpd = std::move(copy);
                     }
+                } else if (descriptor.recoverable) {
+                    throw std::runtime_error("could not copy Metal render pass descriptor");
                 }
+            }
+            const auto& texture = rpd->colorAttachments()->object(0)->texture();
+            if (descriptor.recoverable && !texture) {
+                throw std::runtime_error("no Metal color attachment");
             }
             encoder = NS::RetainPtr(cmdBuff->renderCommandEncoder(rpd.get()));
 
-            const auto& texture = rpd->colorAttachments()->object(0)->texture();
             width = texture->width();
             height = texture->height();
         }
     }
 
+    if (descriptor.recoverable && !encoder) {
+        throw std::runtime_error("no Metal render command encoder");
+    }
     assert(encoder);
 
-    // Push the groups already accumulated by the encoder
-    commandEncoder.visitDebugGroups([this](const auto& group) {
-        debugGroups.emplace_back(gfx::DebugGroup<gfx::RenderPass>{*this, group.c_str()});
-    });
+    try {
+        // Push the groups already accumulated by the encoder
+        commandEncoder.visitDebugGroups([this](const auto& group) {
+            debugGroups.emplace_back(gfx::DebugGroup<gfx::RenderPass>{*this, group.c_str()});
+        });
 
-    // Push the group for the name provided
-    debugGroups.emplace_back(gfx::DebugGroup<gfx::RenderPass>{*this, name});
+        // Push the group for the name provided
+        debugGroups.emplace_back(gfx::DebugGroup<gfx::RenderPass>{*this, name});
 
-    // Let the encoder pass along any groups pushed to it after this
-    commandEncoder.trackRenderPass(this);
+        // Let the encoder pass along any groups pushed to it after this
+        commandEncoder.trackRenderPass(this);
 
-    commandEncoder.context.performCleanup();
+        commandEncoder.context.performCleanup();
+    } catch (...) {
+        if (descriptor.recoverable) {
+            // A failing constructor does not run the pass destructor.
+            commandEncoder.forgetRenderPass(this);
+            endEncoding();
+        }
+        throw;
+    }
 }
 
 RenderPass::~RenderPass() {

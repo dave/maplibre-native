@@ -11,13 +11,25 @@
 #include <mln/util/run_loop.hpp>
 #include <mln/util/timer.hpp>
 
+#if MLN_RENDER_BACKEND_METAL
+#include <mln/gfx/command_encoder.hpp>
+#include <mln/gfx/context.hpp>
+#include <mln/gfx/offscreen_texture.hpp>
+#include <mln/mtl/render_pass.hpp>
+#include <mln/mtl/renderable_resource.hpp>
+#include <mln/shaders/shader_source.hpp>
+#endif
+
 #include <protozero/pbf_writer.hpp>
 
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <cstring>
 #include <memory>
+#include <new>
 #include <numbers>
+#include <stdexcept>
 #include <string>
 #include <vector>
 
@@ -82,6 +94,55 @@ TEST(LineGlow, SubpixelPanKeepsBrightnessSteady) {
     const double spread = static_cast<double>(*high - *low) / static_cast<double>(*high);
     EXPECT_LT(spread, 0.06) << "glow brightness varies by " << spread * 100 << "% across sub-pixel pans";
 }
+
+#if MLN_RENDER_BACKEND_METAL
+TEST(LineGlow, ExteriorMetalPassCanRecoverFromAMissingCommandBuffer) {
+    class MissingCommandBuffer final : public mtl::RenderableResource {
+    public:
+        explicit MissingCommandBuffer(const mtl::RenderableResource& resource)
+            : backing(resource) {}
+
+        void bind() override {}
+        const mtl::RendererBackend& getBackend() const override { return backing.getBackend(); }
+        const mtl::MTLCommandBufferPtr& getCommandBuffer() const override { return missing; }
+        mtl::MTLBlitPassDescriptorPtr getUploadPassDescriptor() const override { return {}; }
+        const mtl::MTLRenderPassDescriptorPtr& getRenderPassDescriptor() const override { return noPass; }
+
+    private:
+        const mtl::RenderableResource& backing;
+        const mtl::MTLCommandBufferPtr missing;
+        const mtl::MTLRenderPassDescriptorPtr noPass;
+    };
+
+    class UnavailableTarget final : public gfx::Renderable {
+    public:
+        explicit UnavailableTarget(const gfx::OffscreenTexture& target)
+            : gfx::Renderable(target.getSize(),
+                              std::make_unique<MissingCommandBuffer>(target.getResource<mtl::RenderableResource>())) {}
+    };
+
+    util::RunLoop loop;
+    HeadlessFrontend frontend({32, 32}, 1.f);
+    auto& backend = *frontend.getBackend();
+    gfx::BackendScope scope{backend};
+    auto& context = backend.getContext();
+    auto encoder = context.createCommandEncoder();
+    auto target = context.createOffscreenTexture({32, 32}, gfx::TextureChannelDataType::UnsignedByte);
+    ASSERT_TRUE(target);
+    UnavailableTarget unavailable(*target);
+
+    const auto descriptor = [](gfx::Renderable& renderable) {
+        return gfx::RenderPassDescriptor{
+            .renderable = renderable, .clearColor = Color{0.f, 0.f, 0.f, 0.f}, .recoverable = true};
+    };
+    EXPECT_THROW(encoder->createRenderPass("unavailable exterior target", descriptor(unavailable)), std::runtime_error);
+    {
+        auto pass = encoder->createRenderPass("exterior target retry", descriptor(*target));
+        ASSERT_TRUE(static_cast<mtl::RenderPass&>(*pass).getMetalEncoder());
+    }
+    encoder->present(*target);
+}
+#endif
 
 TEST(LineGlow, OutsideReleasesTargetsWhenSelectionClearsOrLayerHides) {
     util::RunLoop loop;
@@ -185,7 +246,24 @@ TEST(LineGlow, OutsideKeepsPolygonInteriorClearIncludingAtConcaveEdge) {
     };
     const auto baseline = render("{}", 0.f);
     const auto centered = render("{}", 5.f);
+#if MLN_RENDER_BACKEND_METAL
+    // Fail the first clipping-shader setup, which belongs to the coverage target.
+    // The other targets must not sample a texture that this frame never produced.
+    bool failedClipSetup = false;
+    observer.onPreCompileShaderCallback = [&](shaders::BuiltIn shader, gfx::Backend::Type, const std::string&) {
+        if (shader == shaders::BuiltIn::ClippingMaskProgram && !failedClipSetup) {
+            failedClipSetup = true;
+            throw std::bad_alloc{};
+        }
+    };
+    const auto suppressed = render(R"({"line-glow-outside": true})", 5.f);
+    EXPECT_TRUE(failedClipSetup);
+    EXPECT_EQ(std::memcmp(suppressed.data.get(), baseline.data.get(), baseline.bytes()), 0);
+    observer.onPreCompileShaderCallback = {};
+    const auto outside = frontend.render(map).image;
+#else
     const auto outside = render(R"({"line-glow-outside": true})", 5.f);
+#endif
     const LatLng interiorNearNotch{3.5, -2.25};
     const LatLng exteriorInNotch{3.5, -1.75};
     const LatLng interiorNearHole{0, 0.75};
@@ -304,7 +382,7 @@ TEST(LineGlow, OutsideUsesOnlyTheDisplayedTileAtMixedZoomAndAfterResize) {
             loop.stop();
         };
         util::Timer timeout;
-        timeout.start(5s, Duration::zero(), [&] { complete(false); });
+        timeout.start(5s, mln::Duration::zero(), [&] { complete(false); });
         observer.didFinishRenderingFrameCallback = [&](MapObserver::RenderFrameStatus) {
             if (!ready.has_value() && condition()) {
                 complete(true);
@@ -358,12 +436,12 @@ TEST(LineGlow, OutsideUsesOnlyTheDisplayedTileAtMixedZoomAndAfterResize) {
     EXPECT_EQ(channel(adjusted, fineInterior), 0x28u);
     EXPECT_EQ(channel(adjusted, staleExterior), 0x10u);
 
-    const Size resized{300, 288};
+    const mln::Size resized{300, 288};
     frontend.setSize(resized);
     map.setSize(resized);
     ASSERT_TRUE(awaitFrame([&] { return hasWitness(fineInterior, "fine"); }));
     const auto afterResize = image();
-    EXPECT_EQ(afterResize.size, Size(600, 576));
+    EXPECT_EQ(afterResize.size, mln::Size(600, 576));
     EXPECT_GT(channel(afterResize, fineExterior), 0x10u);
     EXPECT_EQ(channel(afterResize, fineInterior), 0x28u);
 }

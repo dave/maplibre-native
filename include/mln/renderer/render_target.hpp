@@ -7,6 +7,7 @@
 #include <functional>
 #include <map>
 #include <memory>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -84,8 +85,9 @@ public:
     /// The colour the target is cleared to before each render. Opaque black by default (the heatmap's).
     void setClearColor(const Color& color) { clearColor = color; }
 
-    /// Prepare tile clipping before drawing. On failure, suppress the dependent composite for this frame.
-    void requireTileClipping(RenderTiles, const LayerGroupBasePtr& dependentComposite);
+    /// A pass in this glow chain can suppress dependent draws for the current frame.
+    void setExteriorGlowComposite(const LayerGroupBasePtr&);
+    void requireTileClipping(RenderTiles);
 
     /// Render the layer groups
     void render(RenderOrchestrator&, const RenderTree&, PaintParameters&);
@@ -97,7 +99,7 @@ protected:
     using LayerGroupMap = std::map<int32_t, LayerGroupBasePtr>;
     LayerGroupMap layerGroupsByLayerIndex;
     RenderTiles requiredStencilTiles;
-    std::weak_ptr<LayerGroupBase> dependentComposite;
+    std::optional<std::weak_ptr<LayerGroupBase>> exteriorGlowComposite;
     Color clearColor{0.0f, 0.0f, 0.0f, 1.0f};
 };
 

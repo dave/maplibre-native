@@ -423,6 +423,14 @@ Immutable<style::LayerProperties> RenderLineLayer::lineTweakerProperties() const
 }
 
 void RenderLineLayer::activateGlowTargets(bool activate, UniqueChangeRequestVec& changes) {
+    // Prepare coverage before any pass that depends on it.
+    if (glowCoverageTarget) {
+        if (activate) {
+            changes.emplace_back(std::make_unique<AddRenderTargetRequest>(glowCoverageTarget));
+        } else {
+            changes.emplace_back(std::make_unique<RemoveRenderTargetRequest>(glowCoverageTarget));
+        }
+    }
     // In order: the lines, then the horizontal blur that reads them, then the vertical blur.
     for (const auto& target : glowTargets) {
         if (!target) {
@@ -432,13 +440,6 @@ void RenderLineLayer::activateGlowTargets(bool activate, UniqueChangeRequestVec&
             changes.emplace_back(std::make_unique<AddRenderTargetRequest>(target));
         } else {
             changes.emplace_back(std::make_unique<RemoveRenderTargetRequest>(target));
-        }
-    }
-    if (glowCoverageTarget) {
-        if (activate) {
-            changes.emplace_back(std::make_unique<AddRenderTargetRequest>(glowCoverageTarget));
-        } else {
-            changes.emplace_back(std::make_unique<RemoveRenderTargetRequest>(glowCoverageTarget));
         }
     }
 }
@@ -669,6 +670,12 @@ bool RenderLineLayer::updateGlow(gfx::ShaderRegistry& shaders,
                                             glowSegments,
                                             glowCoverageTarget ? glowCoverageTarget->getTexture() : nullptr));
         composite->setEnabled(false);
+        if (glowCoverageTarget) {
+            glowCoverageTarget->setExteriorGlowComposite(composite);
+            for (const auto& target : glowTargets) {
+                target->setExteriorGlowComposite(composite);
+            }
+        }
         setLayerGroup(std::move(composite), changes);
     }
 
@@ -768,8 +775,8 @@ void RenderLineLayer::update(gfx::ShaderRegistry& shaders,
         // Even a child with no selected features takes ownership of its footprint
         // away from the fallback parent, just as the drawn fill and outline do.
         coverageGroup->setStencilTiles(renderTiles);
-        glowCoverageTarget->requireTileClipping(renderTiles, layerGroup);
-        glowTargets[0]->requireTileClipping(renderTiles, layerGroup);
+        glowCoverageTarget->requireTileClipping(renderTiles);
+        glowTargets[0]->requireTileClipping(renderTiles);
         coverageGroup->removeDrawablesIf([&](gfx::Drawable& drawable) {
             const auto& tileID = drawable.getTileID();
             return drawable.getRenderPass() != passes || (tileID && !hasRenderTile(*tileID));
