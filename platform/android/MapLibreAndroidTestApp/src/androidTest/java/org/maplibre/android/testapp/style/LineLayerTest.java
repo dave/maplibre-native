@@ -17,6 +17,7 @@ import org.junit.Before;
 import timber.log.Timber;
 
 import org.maplibre.android.style.expressions.Expression;
+import org.maplibre.android.style.layers.LayoutPropertyValue;
 import org.maplibre.android.style.layers.LineLayer;
 
 import org.junit.Test;
@@ -276,6 +277,11 @@ public class LineLayerTest extends BaseLayerTest {
     // Set and Get
     Boolean propertyValue = true;
     layer.setProperties(lineGlowOutside(propertyValue));
+    assertEquals(layer.getLineGlowOutside().getValue(), propertyValue);
+
+    // Bypass the constant-only factory to exercise validation in the native setter.
+    layer.setProperties(new LayoutPropertyValue<>(
+        "line-glow-outside", Expression.raw("[\"step\",[\"zoom\"],false,8,true]")));
     assertEquals(layer.getLineGlowOutside().getValue(), propertyValue);
   }
 

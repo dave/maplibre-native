@@ -30,6 +30,9 @@
 #include <mln/util/traits.hpp>
 
 #include <mapbox/eternal.hpp>
+<% if (layoutProperties.some(p => p['constant-boolean'])) { -%>
+#include <stdexcept>
+<% } -%>
 
 namespace mln {
 namespace style {
@@ -172,6 +175,9 @@ const <%- propertyValueType(property) %>& <%- camelize(type) %>Layer::get<%- cam
 }
 
 void <%- camelize(type) %>Layer::set<%- camelize(property.name) %>(const <%- propertyValueType(property) %>& value) {
+<% if (property['constant-boolean']) { -%>
+    if (value.isExpression()) throw std::invalid_argument("<%- property.name %> requires a constant <%- property.type %>");
+<% } -%>
     if (value == get<%- camelize(property.name) %>()) return;
     auto impl_ = mutableImpl();
     impl_->layout.get<<%- camelize(property.name) %>>() = value;
@@ -307,8 +313,9 @@ std::optional<Error> <%- camelize(type) %>Layer::setPropertyInternal(const std::
         const dataDriven = property['property-type'] === 'data-driven' || property['property-type'] === 'cross-faded-data-driven';
         const convertTokens = property.name === 'icon-image' || property.name === 'text-field';
         const conversion = `const auto& typedValue = convert<${propertyValueType(property)}>(value, error, ${dataDriven}, ${convertTokens})`;
-        conversions[conversion] = conversions[conversion] || [];
-        conversions[conversion].push(property);
+        const key = property['constant-boolean'] ? property.name + ':' + conversion : conversion;
+        conversions[key] = conversions[key] || {conversion, properties: []};
+        conversions[key].properties.push(property);
     }
     const reduceConditions = (total, e) => {
         const splitter = ' || ';
@@ -319,12 +326,16 @@ std::optional<Error> <%- camelize(type) %>Layer::setPropertyInternal(const std::
         return total + (length <= 120 ? splitter : ` ||\n${ident}`) + e;
     }
 -%>
-<% for (const key in conversions) {
-    const properties = conversions[key];
+<% for (const {conversion, properties} of Object.values(conversions)) {
 -%>
     if (<%- properties.map(p => `property == Property::${camelize(p.name)}`).reduce(reduceConditions) %>) {
+<% if (properties[0]['constant-boolean']) { -%>
+        if (!isUndefined(value) && !toBool(value)) {
+            return Error{"<%- properties[0].name %> requires a constant <%- properties[0].type %>"};
+        }
+<% } -%>
         Error error;
-        <%- split120Line(key) %>;
+        <%- split120Line(conversion) %>;
         if (!typedValue) {
             return error;
         }

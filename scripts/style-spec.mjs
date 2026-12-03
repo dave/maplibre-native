@@ -216,7 +216,8 @@ modifiedReferenceSpec["layout_line"]["line-glow-outside"] = {
     "type": "boolean",
     "default": false,
     "property-type": "data-constant",
-    "doc": "Internal use only"
+    "constant-boolean": true,
+    "doc": "Internal use only. Accepts a constant boolean."
 };
 
 export default modifiedReferenceSpec;

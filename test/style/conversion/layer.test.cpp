@@ -3,7 +3,11 @@
 #include <mln/style/conversion/filter.hpp>
 #include <mln/style/conversion/json.hpp>
 #include <mln/style/conversion/layer.hpp>
+#include <mln/style/conversion/property_value.hpp>
 #include <mln/style/layers/background_layer_impl.hpp>
+#include <mln/style/layers/line_layer.hpp>
+
+#include <stdexcept>
 
 #include <rapidjson/prettywriter.h>
 
@@ -162,4 +166,26 @@ TEST(StyleConversion, SetGenericProperties) {
     const JSValue newMaxZoom(22.0f);
     layer->setProperty("maxzoom", Convertible(&newMaxZoom));
     EXPECT_EQ(22.0f, layer->getMaxZoom());
+}
+
+TEST(StyleConversion, LineGlowOutsideRequiresAConstantBoolean) {
+    Error error;
+    const auto invalid = convertJSON<std::unique_ptr<Layer>>(R"({
+        "type":"line","id":"glow","source":"areas",
+        "layout":{"line-glow-outside":["step",["zoom"],false,8,true]}
+    })", error);
+    EXPECT_FALSE(invalid);
+    EXPECT_EQ(error.message, "line-glow-outside requires a constant boolean");
+
+    auto valid = parseLayer(R"({
+        "type":"line","id":"glow","source":"areas","layout":{"line-glow-outside":true}
+    })");
+    ASSERT_NE(valid, nullptr);
+    auto& line = static_cast<LineLayer&>(*valid);
+    EXPECT_TRUE(line.getLineGlowOutside().asConstant());
+
+    const auto zoom = convertJSON<PropertyValue<bool>>(R"(["step",["zoom"],false,8,true])", error, false, false);
+    ASSERT_TRUE(zoom && zoom->isExpression());
+    EXPECT_THROW(line.setLineGlowOutside(*zoom), std::invalid_argument);
+    EXPECT_TRUE(line.getLineGlowOutside().asConstant());
 }

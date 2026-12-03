@@ -15,6 +15,9 @@
 #import "MLN<%- camelize(type) %>StyleLayer.h"
 #import "MLNLoggingConfiguration_Private.h"
 #import "MLN<%- camelize(type) %>StyleLayer_Private.h"
+<% if (layoutProperties.some(p => p['constant-boolean'])) { -%>
+#import <CoreFoundation/CoreFoundation.h>
+<% } -%>
 
 #include <mln/style/layers/<%- type.replace('-', '_') %>_layer.hpp>
 #include <mln/style/transition_options.hpp>
@@ -129,6 +132,18 @@ namespace mln {
     MLNAssertStyleLayerIsValid();
     MLNLogDebug(@"Setting <%- objCName(property) %>: %@", <%- objCName(property) %>);
 
+<% if (property['constant-boolean']) { -%>
+    if (<%- objCName(property) %>) {
+        id constantValue = <%- objCName(property) %>.expressionType == NSConstantValueExpressionType
+                               ? <%- objCName(property) %>.constantValue
+                               : nil;
+        if (![constantValue isKindOfClass:[NSNumber class]] ||
+            CFGetTypeID((__bridge CFTypeRef)constantValue) != CFBooleanGetTypeID()) {
+            [NSException raise:NSInvalidArgumentException format:@"<%- property.name %> requires a constant boolean."];
+            return;
+        }
+    }
+<% } -%>
 <% if (property.tokens) { -%>
     if (<%- objCName(property) %> && <%- objCName(property) %>.expressionType == NSConstantValueExpressionType) {
         std::string string = ((NSString *)<%- objCName(property) %>.constantValue).UTF8String;

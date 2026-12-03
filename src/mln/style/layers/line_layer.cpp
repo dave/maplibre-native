@@ -14,6 +14,7 @@
 #include <mln/util/traits.hpp>
 
 #include <mapbox/eternal.hpp>
+#include <stdexcept>
 
 namespace mln {
 namespace style {
@@ -88,6 +89,7 @@ const PropertyValue<bool>& LineLayer::getLineGlowOutside() const {
 }
 
 void LineLayer::setLineGlowOutside(const PropertyValue<bool>& value) {
+    if (value.isExpression()) throw std::invalid_argument("line-glow-outside requires a constant boolean");
     if (value == getLineGlowOutside()) return;
     auto impl_ = mutableImpl();
     impl_->layout.get<LineGlowOutside>() = value;
@@ -795,6 +797,9 @@ std::optional<Error> LineLayer::setPropertyInternal(const std::string& name, con
         return std::nullopt;
     }
     if (property == Property::LineGlowOutside) {
+        if (!isUndefined(value) && !toBool(value)) {
+            return Error{"line-glow-outside requires a constant boolean"};
+        }
         Error error;
         const auto& typedValue = convert<PropertyValue<bool>>(value, error, false, false);
         if (!typedValue) {
