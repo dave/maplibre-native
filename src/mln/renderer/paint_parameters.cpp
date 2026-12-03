@@ -218,7 +218,7 @@ bool PaintParameters::renderTileClippingMasks(const RenderTiles& renderTiles) {
     // If the stencil value will overflow, clear the target to ensure ensure that none of the new
     // values remain set somewhere in it. Otherwise we can continue to overwrite it incrementally.
     const auto count = renderTiles->size();
-    if (nextStencilID + count > maxStencilValue) {
+    if (nextStencilID + count > maxStencilValue + 1) {
         clearStencil();
     }
 
@@ -288,8 +288,10 @@ bool PaintParameters::renderTileClippingMasks(const RenderTiles& renderTiles) {
 #endif
 
         auto& mtlContext = static_cast<mtl::Context&>(context);
-        mtlContext.renderTileClippingMasks(*renderPass, staticData, tileUBOs);
-
+        if (!mtlContext.renderTileClippingMasks(*renderPass, staticData, tileUBOs)) {
+            tileClippingMaskIDs.clear();
+            return false;
+        }
         mtlContext.renderingStats().stencilUpdates++;
     }
 

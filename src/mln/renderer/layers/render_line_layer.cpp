@@ -768,6 +768,8 @@ void RenderLineLayer::update(gfx::ShaderRegistry& shaders,
         // Even a child with no selected features takes ownership of its footprint
         // away from the fallback parent, just as the drawn fill and outline do.
         coverageGroup->setStencilTiles(renderTiles);
+        glowCoverageTarget->requireTileClipping(renderTiles, layerGroup);
+        glowTargets[0]->requireTileClipping(renderTiles, layerGroup);
         coverageGroup->removeDrawablesIf([&](gfx::Drawable& drawable) {
             const auto& tileID = drawable.getTileID();
             return drawable.getRenderPass() != passes || (tileID && !hasRenderTile(*tileID));
@@ -1090,6 +1092,10 @@ void RenderLineLayer::update(gfx::ShaderRegistry& shaders,
     if (glowMode) {
         // The offscreen passes run only while the glow has something to draw.
         setGlowLive(tileLayerGroup->getDrawableCount() > 0, changes);
+        if (glowOutside) {
+            // Both stencil targets can suppress the composite in the upcoming render pass.
+            layerGroup->setEnabled(glowLive);
+        }
     }
     drawLog.report(getID(),
                    renderTiles->size(),

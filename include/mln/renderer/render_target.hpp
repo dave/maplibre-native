@@ -8,6 +8,7 @@
 #include <map>
 #include <memory>
 #include <string>
+#include <vector>
 
 namespace mln {
 
@@ -23,8 +24,10 @@ class LayerGroupBase;
 class PaintParameters;
 class RenderOrchestrator;
 class RenderTree;
+class RenderTile;
 
 using LayerGroupBasePtr = std::shared_ptr<LayerGroupBase>;
+using RenderTiles = std::shared_ptr<const std::vector<std::reference_wrapper<const RenderTile>>>;
 
 /// Render target class
 class RenderTarget {
@@ -81,6 +84,9 @@ public:
     /// The colour the target is cleared to before each render. Opaque black by default (the heatmap's).
     void setClearColor(const Color& color) { clearColor = color; }
 
+    /// Prepare tile clipping before drawing. On failure, suppress the dependent composite for this frame.
+    void requireTileClipping(RenderTiles, const LayerGroupBasePtr& dependentComposite);
+
     /// Render the layer groups
     void render(RenderOrchestrator&, const RenderTree&, PaintParameters&);
 
@@ -90,6 +96,8 @@ protected:
     std::unique_ptr<gfx::OffscreenTexture> offscreenTexture;
     using LayerGroupMap = std::map<int32_t, LayerGroupBasePtr>;
     LayerGroupMap layerGroupsByLayerIndex;
+    RenderTiles requiredStencilTiles;
+    std::weak_ptr<LayerGroupBase> dependentComposite;
     Color clearColor{0.0f, 0.0f, 0.0f, 1.0f};
 };
 

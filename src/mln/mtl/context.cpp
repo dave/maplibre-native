@@ -360,7 +360,9 @@ bool Context::renderTileClippingMasks(gfx::RenderPass& renderPass,
             clipMaskDepthStencilState = std::move(depthStencilState);
         }
     }
-    assert(clipMaskDepthStencilState || !"Failed to create depth-stencil state for clip masking");
+    if (!clipMaskDepthStencilState) {
+        return false;
+    }
     mtlRenderPass.setDepthStencilState(clipMaskDepthStencilState);
 
     if (!clipMaskPipelineState) {
