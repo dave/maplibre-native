@@ -80,6 +80,7 @@ public:
     virtual void reduceMemoryUsage() = 0;
 
     virtual std::unique_ptr<OffscreenTexture> createOffscreenTexture(Size, TextureChannelDataType) = 0;
+    virtual std::unique_ptr<OffscreenTexture> createOffscreenTextureWithStencil(Size, TextureChannelDataType);
 
     template <RenderbufferPixelType pixelType>
     Renderbuffer<pixelType> createRenderbuffer(const Size size) {
@@ -149,6 +150,7 @@ public:
 
     /// Create a render target
     virtual RenderTargetPtr createRenderTarget(const Size size, const TextureChannelDataType type) = 0;
+    RenderTargetPtr createStencilRenderTarget(Size size, TextureChannelDataType type);
 
     /// Resets the context state to defaults
     virtual void resetState(gfx::DepthMode depthMode, gfx::ColorMode colorMode) = 0;

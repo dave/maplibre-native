@@ -108,6 +108,25 @@ public:
     bool stencilClippingAvailable = true;
 #endif
 
+    // A different framebuffer has its own stencil pixels and tile IDs.
+    class ScopedTileClipping {
+    public:
+        explicit ScopedTileClipping(PaintParameters&);
+        ~ScopedTileClipping();
+
+        ScopedTileClipping(const ScopedTileClipping&) = delete;
+        ScopedTileClipping& operator=(const ScopedTileClipping&) = delete;
+
+    private:
+        PaintParameters& parameters;
+        std::map<UnwrappedTileID, int32_t> savedIDs;
+        const int32_t savedNextID;
+#if MLN_RENDER_BACKEND_OPENGL
+        const bool savedTargetHasStencilBuffer;
+        const bool savedClippingAvailable;
+#endif
+    };
+
     /// @return True when clipping mask state is ready or no update was needed.
     bool renderTileClippingMasks(const RenderTiles&);
 

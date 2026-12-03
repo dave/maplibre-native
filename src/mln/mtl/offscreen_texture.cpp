@@ -15,10 +15,12 @@ public:
                              const Size size_,
                              const gfx::TextureChannelDataType type_,
                              bool depth,
-                             [[maybe_unused]] bool stencil)
+                             [[maybe_unused]] bool stencil,
+                             bool tileStencil_)
         : context(context_),
           size(size_),
-          type(type_) {
+          type(type_),
+          tileStencil(tileStencil_) {
         assert(!size.isEmpty());
         colorTexture = context.createTexture2D();
         colorTexture->setSize(size);
@@ -43,14 +45,16 @@ public:
         // On iOS simulator, the depth target is PixelFormatDepth32Float_Stencil8
 #if !TARGET_OS_SIMULATOR
         if (stencil) {
-            stencilTexture = context.createTexture2D();
-            stencilTexture->setSize(size);
-            stencilTexture->setFormat(gfx::TexturePixelType::Stencil, gfx::TextureChannelDataType::UnsignedByte);
-            stencilTexture->setSamplerConfiguration({.filter = gfx::TextureFilterType::Linear,
-                                                     .wrapU = gfx::TextureWrapType::Clamp,
-                                                     .wrapV = gfx::TextureWrapType::Clamp});
-            static_cast<Texture2D*>(stencilTexture.get())
-                ->setUsage(MTL::TextureUsageShaderRead | MTL::TextureUsageShaderWrite | MTL::TextureUsageRenderTarget);
+            makeStencilTexture();
+        }
+#endif
+
+        // Simulator and Intel Metal map stencil textures to a packed format.
+        // The depth and stencil attachments must name the same packed texture.
+#if TARGET_OS_SIMULATOR || defined(__x86_64__)
+        if (tileStencil) {
+            if (!stencilTexture) makeStencilTexture();
+            depthTexture = stencilTexture;
         }
 #endif
 
@@ -84,6 +88,10 @@ public:
             stencilTexture->create();
             if (auto* stencilTarget = renderPassDescriptor->stencilAttachment()) {
                 stencilTarget->setTexture(static_cast<Texture2D*>(stencilTexture.get())->getMetalTexture());
+                if (tileStencil) {
+                    stencilTarget->setLoadAction(MTL::LoadActionClear);
+                    stencilTarget->setClearStencil(0);
+                }
             }
         }
     }
@@ -127,9 +135,21 @@ public:
     }
 
 private:
+    void makeStencilTexture() {
+        stencilTexture = context.createTexture2D();
+        stencilTexture->setSize(size);
+        stencilTexture->setFormat(gfx::TexturePixelType::Stencil, gfx::TextureChannelDataType::UnsignedByte);
+        stencilTexture->setSamplerConfiguration({.filter = gfx::TextureFilterType::Linear,
+                                                 .wrapU = gfx::TextureWrapType::Clamp,
+                                                 .wrapV = gfx::TextureWrapType::Clamp});
+        static_cast<Texture2D*>(stencilTexture.get())
+            ->setUsage(MTL::TextureUsageShaderRead | MTL::TextureUsageShaderWrite | MTL::TextureUsageRenderTarget);
+    }
+
     Context& context;
     const Size size;
     const gfx::TextureChannelDataType type;
+    const bool tileStencil;
     gfx::Texture2DPtr colorTexture;
     gfx::Texture2DPtr depthTexture;
     gfx::Texture2DPtr stencilTexture;
@@ -137,9 +157,14 @@ private:
     MTLRenderPassDescriptorPtr renderPassDescriptor;
 };
 
-OffscreenTexture::OffscreenTexture(
-    Context& context, const Size size_, const gfx::TextureChannelDataType type, bool depth, bool stencil)
-    : gfx::OffscreenTexture(size_, std::make_unique<OffscreenTextureResource>(context, size_, type, depth, stencil)) {}
+OffscreenTexture::OffscreenTexture(Context& context,
+                                   const Size size_,
+                                   const gfx::TextureChannelDataType type,
+                                   bool depth,
+                                   bool stencil,
+                                   bool tileStencil)
+    : gfx::OffscreenTexture(
+          size_, std::make_unique<OffscreenTextureResource>(context, size_, type, depth, stencil, tileStencil)) {}
 
 bool OffscreenTexture::isRenderable() {
     assert(false);

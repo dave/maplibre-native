@@ -30,6 +30,8 @@ using LayerGroupBasePtr = std::shared_ptr<LayerGroupBase>;
 class RenderTarget {
 public:
     RenderTarget(gfx::Context& context, const Size size, const gfx::TextureChannelDataType type);
+    /// A target with its own stencil attachment, cleared before drawing.
+    RenderTarget(gfx::Context&, std::unique_ptr<gfx::OffscreenTexture>);
     ~RenderTarget();
 
     /// Get the render target texture
@@ -84,6 +86,7 @@ public:
 
 protected:
     gfx::Context& context;
+    const bool stencil = false;
     std::unique_ptr<gfx::OffscreenTexture> offscreenTexture;
     using LayerGroupMap = std::map<int32_t, LayerGroupBasePtr>;
     LayerGroupMap layerGroupsByLayerIndex;

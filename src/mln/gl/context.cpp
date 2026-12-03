@@ -465,6 +465,11 @@ std::unique_ptr<gfx::OffscreenTexture> Context::createOffscreenTexture(const Siz
     return std::make_unique<gl::OffscreenTexture>(*this, size, type);
 }
 
+std::unique_ptr<gfx::OffscreenTexture> Context::createOffscreenTextureWithStencil(Size size,
+                                                                                  gfx::TextureChannelDataType type) {
+    return std::make_unique<gl::OffscreenTexture>(*this, size, type, true);
+}
+
 std::unique_ptr<gfx::DrawScopeResource> Context::createDrawScopeResource() {
     MLN_TRACE_FUNC();
 
@@ -623,7 +628,8 @@ RenderTargetPtr Context::createRenderTarget(const Size size, const gfx::TextureC
     return std::make_shared<RenderTarget>(*this, size, type);
 }
 
-Framebuffer Context::createFramebuffer(const gfx::Texture2D& color) {
+Framebuffer Context::createFramebuffer(
+    const gfx::Texture2D& color, const gfx::Renderbuffer<gfx::RenderbufferPixelType::DepthStencil>* depthStencil) {
     MLN_TRACE_FUNC();
 
     auto fbo = createFramebuffer();
@@ -633,6 +639,9 @@ Framebuffer Context::createFramebuffer(const gfx::Texture2D& color) {
                                             GL_TEXTURE_2D,
                                             static_cast<const gl::Texture2D&>(color).getTextureID(),
                                             0));
+    if (depthStencil) {
+        bindDepthStencilRenderbuffer(*depthStencil);
+    }
     checkFramebuffer();
     return {.size = color.getSize(), .framebuffer = std::move(fbo)};
 }

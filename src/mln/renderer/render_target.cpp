@@ -15,6 +15,11 @@ RenderTarget::RenderTarget(gfx::Context& context_, const Size size, const gfx::T
     offscreenTexture = context.createOffscreenTexture(size, type);
 }
 
+RenderTarget::RenderTarget(gfx::Context& context_, std::unique_ptr<gfx::OffscreenTexture> texture)
+    : context(context_),
+      stencil(true),
+      offscreenTexture(std::move(texture)) {}
+
 RenderTarget::~RenderTarget() = default;
 
 const gfx::Texture2DPtr& RenderTarget::getTexture() {
@@ -65,9 +70,16 @@ void RenderTarget::upload(gfx::UploadPass& uploadPass) {
 }
 
 void RenderTarget::render(RenderOrchestrator& orchestrator, const RenderTree& renderTree, PaintParameters& parameters) {
+    std::optional<PaintParameters::ScopedTileClipping> tileClipping;
+    if (stencil) {
+        tileClipping.emplace(parameters);
+    }
     parameters.renderPass = parameters.encoder->createRenderPass(
         "render target",
-        {.renderable = *offscreenTexture, .clearColor = clearColor, .clearDepth = 1.0f, .clearStencil = {}});
+        {.renderable = *offscreenTexture,
+         .clearColor = clearColor,
+         .clearDepth = 1.0f,
+         .clearStencil = stencil ? std::optional<int32_t>{0} : std::nullopt});
 #if MLN_RENDER_BACKEND_OPENGL
     parameters.updateStencilBufferAvailability();
 #endif

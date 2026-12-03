@@ -1,5 +1,7 @@
 #include <mln/renderer/paint_parameters.hpp>
 
+#include <utility>
+
 #include <mln/gfx/command_encoder.hpp>
 #include <mln/gfx/cull_face_mode.hpp>
 #include <mln/gfx/render_pass.hpp>
@@ -177,6 +179,27 @@ void PaintParameters::clearStencil() {
     context.renderingStats().stencilClears++;
 #elif MLN_RENDER_BACKEND_OPENGL
     context.clearStencilBuffer(0b00000000);
+#endif
+}
+
+PaintParameters::ScopedTileClipping::ScopedTileClipping(PaintParameters& parameters_)
+    : parameters(parameters_),
+      savedIDs(std::exchange(parameters.tileClippingMaskIDs, {})),
+      savedNextID(std::exchange(parameters.nextStencilID, 1))
+#if MLN_RENDER_BACKEND_OPENGL
+      ,
+      savedTargetHasStencilBuffer(parameters.renderTargetHasStencilBuffer),
+      savedClippingAvailable(parameters.stencilClippingAvailable)
+#endif
+{
+}
+
+PaintParameters::ScopedTileClipping::~ScopedTileClipping() {
+    parameters.tileClippingMaskIDs = std::move(savedIDs);
+    parameters.nextStencilID = savedNextID;
+#if MLN_RENDER_BACKEND_OPENGL
+    parameters.renderTargetHasStencilBuffer = savedTargetHasStencilBuffer;
+    parameters.stencilClippingAvailable = savedClippingAvailable;
 #endif
 }
 

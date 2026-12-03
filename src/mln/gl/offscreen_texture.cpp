@@ -8,10 +8,11 @@ namespace gl {
 
 class OffscreenTextureResource final : public gl::RenderableResource {
 public:
-    OffscreenTextureResource(gl::Context& context_, const Size size_, const gfx::TextureChannelDataType type_)
+    OffscreenTextureResource(gl::Context& context_, Size size_, gfx::TextureChannelDataType type_, bool stencil_)
         : context(context_),
           size(size_),
-          type(type_) {
+          type(type_),
+          stencil(stencil_) {
         assert(!size.isEmpty());
         texture = context.createTexture2D();
         texture->setSize(size);
@@ -27,7 +28,10 @@ public:
         if (!framebuffer) {
             assert(texture);
             texture->create();
-            framebuffer = context.createFramebuffer(*texture);
+            if (stencil) {
+                depthStencil.emplace(context.createRenderbuffer<gfx::RenderbufferPixelType::DepthStencil>(size));
+            }
+            framebuffer = context.createFramebuffer(*texture, depthStencil ? &*depthStencil : nullptr);
         } else {
             context.bindFramebuffer = framebuffer->framebuffer;
         }
@@ -53,11 +57,13 @@ private:
     const Size size;
     gfx::Texture2DPtr texture;
     const gfx::TextureChannelDataType type;
+    const bool stencil;
+    std::optional<gfx::Renderbuffer<gfx::RenderbufferPixelType::DepthStencil>> depthStencil;
     std::optional<gl::Framebuffer> framebuffer;
 };
 
-OffscreenTexture::OffscreenTexture(gl::Context& context, const Size size_, const gfx::TextureChannelDataType type)
-    : gfx::OffscreenTexture(size_, std::make_unique<OffscreenTextureResource>(context, size_, type)) {}
+OffscreenTexture::OffscreenTexture(gl::Context& context, Size size_, gfx::TextureChannelDataType type, bool stencil)
+    : gfx::OffscreenTexture(size_, std::make_unique<OffscreenTextureResource>(context, size_, type, stencil)) {}
 
 bool OffscreenTexture::isRenderable() {
     try {

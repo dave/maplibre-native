@@ -569,6 +569,7 @@ bool RenderLineLayer::updateGlow(gfx::ShaderRegistry& shaders,
                                  gfx::Context& context,
                                  const TransformState& state,
                                  const float pixelRatio,
+                                 const Size coverageSize,
                                  UniqueChangeRequestVec& changes) {
     const auto& viewport = state.getSize();
     const float glowScale = glowScaleFor(
@@ -576,9 +577,8 @@ bool RenderLineLayer::updateGlow(gfx::ShaderRegistry& shaders,
     const Size size{std::max(1u, static_cast<uint32_t>(viewport.width * glowScale)),
                     std::max(1u, static_cast<uint32_t>(viewport.height * glowScale))};
 
-    const Size coverageSize{std::max(1u, static_cast<uint32_t>(viewport.width * pixelRatio)),
-                            std::max(1u, static_cast<uint32_t>(viewport.height * pixelRatio))};
-    if (glowCoverageTarget && glowCoverageTarget->getTexture()->getSize() != coverageSize) {
+    if (glowCoverageTarget && (glowCoverageTarget->getTexture()->getSize() != coverageSize ||
+                               glowTargets[0]->getTexture()->getSize() != size)) {
         teardownGlow(changes);
     }
 
@@ -598,7 +598,8 @@ bool RenderLineLayer::updateGlow(gfx::ShaderRegistry& shaders,
                 Log::Error(Event::Render, "line-glow-outside: missing coverage or composite shader");
                 return false;
             }
-            glowCoverageTarget = context.createRenderTarget(coverageSize, gfx::TextureChannelDataType::UnsignedByte);
+            glowCoverageTarget = context.createStencilRenderTarget(coverageSize,
+                                                                   gfx::TextureChannelDataType::UnsignedByte);
             if (!glowCoverageTarget) {
                 Log::Error(Event::Render, "line-glow-outside: no coverage target");
                 return false;
@@ -615,8 +616,11 @@ bool RenderLineLayer::updateGlow(gfx::ShaderRegistry& shaders,
         if (glowSegments.empty()) {
             glowSegments = RenderStaticData::heatmapTextureSegments();
         }
-        for (auto& target : glowTargets) {
-            target = context.createRenderTarget(size, gfx::TextureChannelDataType::UnsignedByte);
+        for (std::size_t i = 0; i < glowTargets.size(); ++i) {
+            auto& target = glowTargets[i];
+            const bool stencil = glowOutside && i == 0;
+            target = stencil ? context.createStencilRenderTarget(size, gfx::TextureChannelDataType::UnsignedByte)
+                             : context.createRenderTarget(size, gfx::TextureChannelDataType::UnsignedByte);
             if (!target) {
                 Log::Error(Event::Render, "line-glow-radius: no render target");
                 teardownGlow(changes);
@@ -700,7 +704,7 @@ void RenderLineLayer::update(gfx::ShaderRegistry& shaders,
 
     TileLayerGroup* tileLayerGroup = nullptr;
     if (glowMode) {
-        if (!updateGlow(shaders, context, state, paintParameters.pixelRatio, changes)) {
+        if (!updateGlow(shaders, context, state, paintParameters.pixelRatio, paintParameters.renderableSize, changes)) {
             glowMode = false;
             return;
         }
@@ -739,6 +743,9 @@ void RenderLineLayer::update(gfx::ShaderRegistry& shaders,
     auto* coverageGroup = glowCoverageTarget ? static_cast<TileLayerGroup*>(glowCoverageTarget->getLayerGroup(0).get())
                                              : nullptr;
     if (coverageGroup) {
+        // Even a child with no selected features takes ownership of its footprint
+        // away from the fallback parent, just as the drawn fill and outline do.
+        coverageGroup->setStencilTiles(renderTiles);
         coverageGroup->removeDrawablesIf([&](gfx::Drawable& drawable) {
             const auto& tileID = drawable.getTileID();
             return drawable.getRenderPass() != passes || (tileID && !hasRenderTile(*tileID));
@@ -755,9 +762,9 @@ void RenderLineLayer::update(gfx::ShaderRegistry& shaders,
         builder->setColorMode(renderPass == RenderPass::Translucent ? gfx::ColorMode::alphaBlended()
                                                                     : gfx::ColorMode::unblended());
         builder->setCullFaceMode(gfx::CullFaceMode::disabled());
-        builder->setEnableStencil(!glowMode);
+        builder->setEnableStencil(!glowMode || glowOutside);
         if (glowMode) {
-            // The glow image has no depth or stencil buffer.
+            // Blur source draws without depth, including with tile clipping.
             builder->setEnableDepth(false);
         }
 
@@ -788,8 +795,8 @@ void RenderLineLayer::update(gfx::ShaderRegistry& shaders,
             builder.setVertexAttributes(std::move(vertexAttrs));
         };
 
-    // The glow image has no stencil buffer, and a clip mask drawn there would be counted as drawn for the map.
-    tileLayerGroup->setStencilTiles(glowMode ? RenderTiles{} : renderTiles);
+    // Ordinary line glows keep their original unclipped offscreen path.
+    tileLayerGroup->setStencilTiles(!glowMode || glowOutside ? renderTiles : RenderTiles{});
 
     // The ramp texture is shared by every tile of the layer.
     const auto ensureColorRampTexture = [&] {
@@ -857,7 +864,7 @@ void RenderLineLayer::update(gfx::ShaderRegistry& shaders,
             auto builder = context.createDrawableBuilder("lineGlowCoverage");
             builder->setShader(glowCoverageShader);
             builder->setEnableDepth(false);
-            builder->setEnableStencil(false);
+            builder->setEnableStencil(true);
             builder->setColorMode(gfx::ColorMode::unblended());
             builder->setCullFaceMode(gfx::CullFaceMode::disabled());
             builder->setRenderPass(renderPass);

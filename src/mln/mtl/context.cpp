@@ -475,6 +475,11 @@ std::unique_ptr<gfx::OffscreenTexture> Context::createOffscreenTexture(Size size
     return createOffscreenTexture(size, type, false, false);
 }
 
+std::unique_ptr<gfx::OffscreenTexture> Context::createOffscreenTextureWithStencil(Size size,
+                                                                                  gfx::TextureChannelDataType type) {
+    return std::make_unique<OffscreenTexture>(*this, size, type, false, true, true);
+}
+
 std::unique_ptr<gfx::RenderbufferResource> Context::createRenderbufferResource(gfx::RenderbufferPixelType, Size) {
     return std::make_unique<RenderbufferResource>();
 }
