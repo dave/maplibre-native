@@ -254,8 +254,8 @@
   [self.style addLayer:layer];
   MLNLineStyleLayer *attached = (MLNLineStyleLayer *)[self.style layerWithIdentifier:@"areaGlow"];
   XCTAssertEqualObjects(attached.lineGlowOutside, outside);
-  NSExpression *zoom = [NSExpression expressionWithMLNJSONObject:@[ @"step", @[ @"zoom" ],
-                                                                   @NO, @8, @YES ]];
+  NSExpression *zoom =
+      [NSExpression expressionWithMLNJSONObject:@[ @"step", @[ @"zoom" ], @NO, @8, @YES ]];
   XCTAssertThrowsSpecificNamed(attached.lineGlowOutside = zoom, NSException,
                                NSInvalidArgumentException);
   NSExpression *number = [NSExpression expressionForConstantValue:@8];

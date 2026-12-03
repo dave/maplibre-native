@@ -173,7 +173,8 @@ TEST(StyleConversion, LineGlowOutsideRequiresAConstantBoolean) {
     const auto invalid = convertJSON<std::unique_ptr<Layer>>(R"({
         "type":"line","id":"glow","source":"areas",
         "layout":{"line-glow-outside":["step",["zoom"],false,8,true]}
-    })", error);
+    })",
+                                                             error);
     EXPECT_FALSE(invalid);
     EXPECT_EQ(error.message, "line-glow-outside requires a constant boolean");
 

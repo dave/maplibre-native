@@ -49,7 +49,7 @@ public:
                 UniqueChangeRequestVec &) override;
 
     void markLayerRenderable(bool willRender, UniqueChangeRequestVec &) override;
-    void releaseUnrenderableResources(UniqueChangeRequestVec&) override;
+    void releaseUnrenderableResources(UniqueChangeRequestVec &) override;
     void layerRemoved(UniqueChangeRequestVec &) override;
     std::size_t removeAllDrawables() override;
 
@@ -59,12 +59,12 @@ private:
     /// Glow mode (line-glow-radius > 0): the lines draw into glowTargets[0] instead of the
     /// layer group; [1] blurs it horizontally, [2] vertically, and the layer group draws [2]
     /// onto the map. All three are a quarter of the viewport.
-    bool updateGlow(gfx::ShaderRegistry&,
-                    gfx::Context&,
-                    const TransformState&,
+    bool updateGlow(gfx::ShaderRegistry &,
+                    gfx::Context &,
+                    const TransformState &,
                     float pixelRatio,
                     Size coverageSize,
-                    UniqueChangeRequestVec&);
+                    UniqueChangeRequestVec &);
     void teardownGlow(UniqueChangeRequestVec &);
     void activateGlowTargets(bool activate, UniqueChangeRequestVec &);
     /// The properties the line tweaker draws with: in glow mode a constant line-opacity becomes 1,
