@@ -43,13 +43,18 @@ std::size_t addRingVertices(gfx::VertexVector<FillLayoutVertex>& vertices, const
     return ring.size();
 }
 
-std::size_t totalVerticesCheck(const GeometryCollection& polygon) {
+std::size_t countVertices(const GeometryCollection& polygon) {
     std::size_t totalVertices = 0;
     for (const auto& ring : polygon) {
         totalVertices += ring.size();
     }
-    if (totalVertices > std::numeric_limits<uint16_t>::max()) throw GeometryTooLongException();
     return totalVertices;
+}
+
+std::size_t totalVerticesCheck(const GeometryCollection& polygon) {
+    const auto count = countVertices(polygon);
+    if (count > std::numeric_limits<uint16_t>::max()) throw GeometryTooLongException();
+    return count;
 }
 
 void addFillIndices(SegmentVector& fillSegments,
@@ -104,26 +109,105 @@ void addOutlineIndices(const std::size_t base,
     lineSegment.indexLength += nVertices * 2;
 }
 
+// Earcut keeps the polygon and its holes whole. Only the indexed triangles are
+// split, so a segment boundary cannot change geometry or introduce a border.
+void addSegmentedCoverage(const GeometryCollection& polygon,
+                          const std::size_t totalVertices,
+                          const std::span<const uint32_t> indices,
+                          gfx::VertexVector<FillLayoutVertex>& vertices,
+                          gfx::IndexVector<Triangles>& indexes,
+                          SegmentVector& segments) {
+    if (indices.empty()) return;
+    assert(indices.size() % 3 == 0);
+
+    constexpr auto unusedIndex = std::numeric_limits<uint16_t>::max();
+    std::vector<GeometryCoordinate> points;
+    points.reserve(totalVertices);
+    for (const auto& ring : polygon) {
+        points.insert(points.end(), ring.begin(), ring.end());
+    }
+    std::vector<uint16_t> localIndex(totalVertices, unusedIndex);
+    std::vector<uint32_t> assigned;
+    assigned.reserve(unusedIndex);
+
+    const auto startSegment = [&] {
+        for (const auto sourceIndex : assigned) {
+            localIndex[sourceIndex] = unusedIndex;
+        }
+        assigned.clear();
+        segments.emplace_back(vertices.elements(), indexes.elements());
+    };
+
+    startSegment();
+    for (std::size_t i = 0; i < indices.size(); i += 3) {
+        std::size_t needed = 0;
+        for (std::size_t j = i; j < i + 3; ++j) {
+            assert(indices[j] < totalVertices);
+            needed += localIndex[indices[j]] == unusedIndex ? 1u : 0u;
+        }
+        if (segments.back().vertexLength + needed > unusedIndex) {
+            startSegment();
+        }
+        auto& segment = segments.back();
+        for (std::size_t j = i; j < i + 3; ++j) {
+            const auto sourceIndex = indices[j];
+            auto& local = localIndex[sourceIndex];
+            if (local == unusedIndex) {
+                local = static_cast<uint16_t>(segment.vertexLength++);
+                assigned.push_back(sourceIndex);
+                vertices.emplace_back(FillBucket::layoutVertex(points[sourceIndex]));
+            }
+            indexes.emplace_back(local);
+        }
+        segment.indexLength += 3;
+    }
+}
+
+enum class LargePolygon {
+    Reject,
+    SegmentCoverage
+};
+
+void generateFillMesh(const GeometryCollection& geometry,
+                      gfx::VertexVector<FillLayoutVertex>& fillVertices,
+                      gfx::IndexVector<Triangles>& fillIndexes,
+                      SegmentVector& fillSegments,
+                      LargePolygon largePolygon) {
+    for (auto& polygon : classifyRings(geometry)) {
+        // Match the ordinary fill's geometry and hole limit.
+        limitHoles(polygon, 500);
+
+        const auto totalVertices = countVertices(polygon);
+        if (totalVertices > std::numeric_limits<uint16_t>::max()) {
+            if (largePolygon == LargePolygon::Reject) throw GeometryTooLongException();
+            addSegmentedCoverage(
+                polygon, totalVertices, mapbox::earcut(polygon), fillVertices, fillIndexes, fillSegments);
+            continue;
+        }
+
+        const auto startVertices = fillVertices.elements();
+        for (const auto& ring : polygon) {
+            addRingVertices(fillVertices, ring);
+        }
+        const std::vector<uint32_t> indices = mapbox::earcut(polygon);
+        addFillIndices(fillSegments, fillIndexes, indices, startVertices, totalVertices);
+    }
+}
+
 } // namespace
 
 void generateFillBuffers(const GeometryCollection& geometry,
                          gfx::VertexVector<FillLayoutVertex>& fillVertices,
                          gfx::IndexVector<Triangles>& fillIndexes,
                          SegmentVector& fillSegments) {
-    for (auto& polygon : classifyRings(geometry)) {
-        // Optimize polygons with many interior rings for earcut tessellation.
-        limitHoles(polygon, 500);
+    generateFillMesh(geometry, fillVertices, fillIndexes, fillSegments, LargePolygon::Reject);
+}
 
-        std::size_t totalVertices = totalVerticesCheck(polygon);
-        std::size_t startVertices = fillVertices.elements();
-
-        for (const auto& ring : polygon) {
-            addRingVertices(fillVertices, ring);
-        }
-
-        std::vector<uint32_t> indices = mapbox::earcut(polygon);
-        addFillIndices(fillSegments, fillIndexes, indices, startVertices, totalVertices);
-    }
+void generateGlowCoverageBuffers(const GeometryCollection& geometry,
+                                 gfx::VertexVector<FillLayoutVertex>& fillVertices,
+                                 gfx::IndexVector<Triangles>& fillIndexes,
+                                 SegmentVector& fillSegments) {
+    generateFillMesh(geometry, fillVertices, fillIndexes, fillSegments, LargePolygon::SegmentCoverage);
 }
 
 void generateFillAndOutineBuffers(const GeometryCollection& geometry,

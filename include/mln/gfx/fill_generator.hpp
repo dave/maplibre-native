@@ -16,6 +16,12 @@ void generateFillBuffers(const GeometryCollection& geometry,
                          gfx::IndexVector<Triangles>& fillIndexes,
                          SegmentVector& fillSegments);
 
+/// Generate polygon coverage, splitting oversized tessellations into indexable draw segments.
+void generateGlowCoverageBuffers(const GeometryCollection& geometry,
+                                 gfx::VertexVector<FillLayoutVertex>& fillVertices,
+                                 gfx::IndexVector<Triangles>& fillIndexes,
+                                 SegmentVector& fillSegments);
+
 /// Generate fill and outline buffers, with the outline composed of line primitives.
 void generateFillAndOutineBuffers(const GeometryCollection& geometry,
                                   gfx::VertexVector<FillLayoutVertex>& vertices,
