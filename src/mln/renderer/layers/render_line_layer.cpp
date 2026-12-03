@@ -450,6 +450,12 @@ void RenderLineLayer::markLayerRenderable(bool willRender, UniqueChangeRequestVe
     }
 }
 
+void RenderLineLayer::releaseUnrenderableResources(UniqueChangeRequestVec& changes) {
+    if (glowOutside && glowCoverageTarget) {
+        teardownGlow(changes);
+    }
+}
+
 void RenderLineLayer::setGlowLive(bool live, UniqueChangeRequestVec& changes) {
     if (live == glowLive) {
         return;
@@ -674,6 +680,13 @@ bool RenderLineLayer::updateGlow(gfx::ShaderRegistry& shaders,
     return true;
 }
 
+namespace {
+bool hasExteriorGeometry(const LineBucket& bucket) {
+    return bucket.sharedTriangles->elements() && bucket.layout.get<LineGlowOutside>() && bucket.glowCoverage &&
+           !bucket.glowCoverage->segments.empty();
+}
+} // namespace
+
 void RenderLineLayer::update(gfx::ShaderRegistry& shaders,
                              gfx::Context& context,
                              const TransformState& state,
@@ -686,7 +699,9 @@ void RenderLineLayer::update(gfx::ShaderRegistry& shaders,
     if (!renderTiles || renderTiles->empty()) {
         removeAllDrawables();
         DrawableCountLog{}.report(getID(), 0, 0, -1, lastLoggedDrawables);
-        if (glowMode) {
+        if (glowOutside) {
+            releaseUnrenderableResources(changes);
+        } else if (glowMode) {
             setGlowLive(false, changes);
         }
         return;
@@ -700,6 +715,16 @@ void RenderLineLayer::update(gfx::ShaderRegistry& shaders,
         teardownGlow(changes);
         glowMode = wantGlow;
         glowOutside = wantOutside;
+    }
+
+    const RenderPass renderPass = static_cast<RenderPass>(evaluatedProperties->renderPasses &
+                                                          ~mln::underlying_type(RenderPass::Opaque));
+    if (glowOutside && std::none_of(renderTiles->begin(), renderTiles->end(), [&](const RenderTile& tile) {
+            const auto* data = getRenderDataForPass(tile, renderPass);
+            return data && hasExteriorGeometry(static_cast<const LineBucket&>(*data->bucket));
+        })) {
+        releaseUnrenderableResources(changes);
+        return;
     }
 
     TileLayerGroup* tileLayerGroup = nullptr;
@@ -730,9 +755,6 @@ void RenderLineLayer::update(gfx::ShaderRegistry& shaders,
         layerTweaker = std::move(tweaker);
         tileLayerGroup->addLayerTweaker(layerTweaker);
     }
-
-    const RenderPass renderPass = static_cast<RenderPass>(evaluatedProperties->renderPasses &
-                                                          ~mln::underlying_type(RenderPass::Opaque));
 
     stats.drawablesRemoved += tileLayerGroup->removeDrawablesIf([&](gfx::Drawable& drawable) {
         // If the render pass has changed or the tile has  dropped out of the cover set, remove it.
@@ -822,7 +844,10 @@ void RenderLineLayer::update(gfx::ShaderRegistry& shaders,
         }
 
         auto& bucket = static_cast<LineBucket&>(*renderData->bucket);
-        if (!bucket.sharedTriangles->elements() || (glowMode && bucket.layout.get<LineGlowOutside>() != glowOutside)) {
+        const bool hasDrawableGeometry = glowOutside ? hasExteriorGeometry(bucket)
+                                                     : bucket.sharedTriangles->elements() &&
+                                                           (!glowMode || !bucket.layout.get<LineGlowOutside>());
+        if (!hasDrawableGeometry) {
             ++drawLog.emptyBucket;
             removeTile(renderPass, tileID);
             continue;
@@ -851,7 +876,7 @@ void RenderLineLayer::update(gfx::ShaderRegistry& shaders,
             continue;
         }
 
-        if (coverageGroup && bucket.glowCoverage && !bucket.glowCoverage->segments.empty()) {
+        if (coverageGroup) {
             const auto& coverage = *bucket.glowCoverage;
             auto attrs = context.createVertexAttributeArray();
             if (const auto& attr = attrs->set(idLineGlowPosVertexAttribute)) {

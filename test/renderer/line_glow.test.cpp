@@ -83,6 +83,62 @@ TEST(LineGlow, SubpixelPanKeepsBrightnessSteady) {
     EXPECT_LT(spread, 0.06) << "glow brightness varies by " << spread * 100 << "% across sub-pixel pans";
 }
 
+TEST(LineGlow, OutsideReleasesTargetsWhenSelectionClearsOrLayerHides) {
+    util::RunLoop loop;
+    constexpr float pixelRatio = 2.f;
+    HeadlessFrontend frontend({128, 128}, pixelRatio);
+    StubMapObserver observer;
+    MapAdapter map(frontend,
+                   observer,
+                   std::make_shared<StubFileSource>(),
+                   MapOptions().withMapMode(MapMode::Static).withSize(frontend.getSize()).withPixelRatio(pixelRatio));
+
+    const std::string areaSource = R"({"type": "geojson",
+      "data": {"type": "Feature", "properties": {}, "geometry": {"type": "Polygon",
+                "coordinates": [[[-2,-2],[2,-2],[2,2],[-2,2],[-2,-2]]]}}})";
+    map.getStyle().loadJSON(R"({"version": 8, "sources": {"first": )" + areaSource + R"(, "second": )" + areaSource +
+                            R"(}, "layers": [
+      {"id": "background", "type": "background", "paint": {"background-color": "#000000"}},
+      {"id": "first", "type": "line", "source": "first", "filter": ["has", "selected"],
+       "layout": {"line-glow-outside": true},
+       "paint": {"line-color": "#ffffff", "line-width": 12, "line-glow-radius": 5}},
+      {"id": "second", "type": "line", "source": "second", "filter": ["has", "selected"],
+       "layout": {"line-glow-outside": true},
+       "paint": {"line-color": "#ffffff", "line-width": 12, "line-glow-radius": 5}}
+    ]})");
+    map.jumpTo(CameraOptions().withCenter(LatLng{0, 0}).withZoom(4));
+
+    auto* first = map.getStyle().getLayer("first");
+    auto* second = map.getStyle().getLayer("second");
+    ASSERT_TRUE(first);
+    ASSERT_TRUE(second);
+    const auto noMatch = first->getFilter();
+
+    const auto baseline = frontend.render(map);
+    EXPECT_EQ(columnBrightness(baseline.image), 0u);
+
+    first->setFilter(style::Filter{});
+    second->setFilter(style::Filter{});
+    const auto both = frontend.render(map);
+    EXPECT_GT(columnBrightness(both.image), 0u);
+    EXPECT_EQ(both.stats.numFrameBuffers, baseline.stats.numFrameBuffers + 8);
+
+    first->setFilter(noMatch);
+    const auto one = frontend.render(map);
+    EXPECT_GT(columnBrightness(one.image), 0u);
+    EXPECT_EQ(one.stats.numFrameBuffers, baseline.stats.numFrameBuffers + 4);
+
+    second->setVisibility(style::VisibilityType::None);
+    const auto hidden = frontend.render(map);
+    EXPECT_EQ(columnBrightness(hidden.image), 0u);
+    EXPECT_EQ(hidden.stats.numFrameBuffers, baseline.stats.numFrameBuffers);
+
+    second->setVisibility(style::VisibilityType::Visible);
+    const auto visible = frontend.render(map);
+    EXPECT_GT(columnBrightness(visible.image), 0u);
+    EXPECT_EQ(visible.stats.numFrameBuffers, baseline.stats.numFrameBuffers + 4);
+}
+
 TEST(LineGlow, OutsideKeepsPolygonInteriorClearIncludingAtConcaveEdge) {
     util::RunLoop loop;
     constexpr float pixelRatio = 2.f;

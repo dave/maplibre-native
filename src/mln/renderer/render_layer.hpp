@@ -186,6 +186,9 @@ public:
     /// @param changes The collection of current pending change requests
     virtual void markLayerRenderable(bool willRender, UniqueChangeRequestVec& changes);
 
+    /// Release optional resources after the orchestrator has checked all sources for this frame.
+    virtual void releaseUnrenderableResources(UniqueChangeRequestVec&) {}
+
     /// Returns the current renderability mode of the layer
     bool isLayerRenderable() const noexcept { return isRenderable; }
 

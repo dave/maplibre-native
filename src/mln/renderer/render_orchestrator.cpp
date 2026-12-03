@@ -541,6 +541,15 @@ std::unique_ptr<RenderTree> RenderOrchestrator::createRenderTree(
         addChanges(changes);
     }
 
+    // A layer on a later source can be temporarily marked unrenderable above.
+    // Release its resources only after the full source list has been checked.
+    for (size_t i = 0; i < updateList.size(); ++i) {
+        if (!updateList[i]) {
+            orderedLayers[i].get().releaseUnrenderableResources(changes);
+        }
+    }
+    addChanges(changes);
+
     renderTreeParameters->loaded = updateParameters->styleLoaded && isLoaded();
     if (!isMapModeContinuous && !renderTreeParameters->loaded) {
         return nullptr;

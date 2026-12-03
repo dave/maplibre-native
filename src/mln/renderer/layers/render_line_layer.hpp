@@ -49,6 +49,7 @@ public:
                 UniqueChangeRequestVec &) override;
 
     void markLayerRenderable(bool willRender, UniqueChangeRequestVec &) override;
+    void releaseUnrenderableResources(UniqueChangeRequestVec&) override;
     void layerRemoved(UniqueChangeRequestVec &) override;
     std::size_t removeAllDrawables() override;
 
