@@ -12,6 +12,7 @@
 #pragma warning(pop)
 #endif
 
+#include <array>
 #include <cassert>
 #include <limits>
 
@@ -149,6 +150,7 @@ void addSegmentedCoverage(const GeometryCollection& polygon,
             startSegment();
         }
         auto& segment = segments.back();
+        std::array<uint16_t, 3> triangle{};
         for (std::size_t j = i; j < i + 3; ++j) {
             const auto sourceIndex = indices[j];
             auto& local = localIndex[sourceIndex];
@@ -157,8 +159,9 @@ void addSegmentedCoverage(const GeometryCollection& polygon,
                 assigned.push_back(sourceIndex);
                 vertices.emplace_back(FillBucket::layoutVertex(points[sourceIndex]));
             }
-            indexes.emplace_back(local);
+            triangle[j - i] = local;
         }
+        indexes.emplace_back(triangle[0], triangle[1], triangle[2]);
         segment.indexLength += 3;
     }
 }
