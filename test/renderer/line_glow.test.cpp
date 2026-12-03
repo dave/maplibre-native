@@ -193,6 +193,7 @@ TEST(LineGlow, OutsideUsesOnlyTheDisplayedTileAtMixedZoomAndAfterResize) {
     const auto emptySelected = std::make_shared<std::string>(rectangleTile("other", false, 3300, 3380, 440, 220));
     const auto fine = std::make_shared<std::string>(rectangleTile("fine", true, 104, 3400, 600, 320));
     bool allowFine = false;
+    bool westRequested = false;
     bool eastRequested = false;
     source->tileResponse = [&](const Resource& resource) -> std::optional<Response> {
         const auto& tile = *resource.tileData;
@@ -200,6 +201,7 @@ TEST(LineGlow, OutsideUsesOnlyTheDisplayedTileAtMixedZoomAndAfterResize) {
         if (tile.z == 0) {
             response.data = parent;
         } else if (tile.z == 1 && tile.y == 0 && tile.x == 0) {
+            westRequested = true;
             response.data = emptySelected;
         } else if (tile.z == 1 && tile.y == 0 && tile.x == 1) {
             eastRequested = true;
@@ -239,18 +241,25 @@ TEST(LineGlow, OutsideUsesOnlyTheDisplayedTileAtMixedZoomAndAfterResize) {
     };
     const auto awaitFrame = [&](const auto& condition) {
         using namespace std::chrono_literals;
-        bool ready = false;
+        std::optional<bool> ready;
+        const auto complete = [&](bool success) {
+            if (ready.has_value()) return;
+            ready = success;
+            loop.stop();
+        };
         util::Timer timeout;
-        timeout.start(5s, Duration::zero(), [&] { loop.stop(); });
+        timeout.start(5s, Duration::zero(), [&] { complete(false); });
         observer.didFinishRenderingFrameCallback = [&](MapObserver::RenderFrameStatus) {
-            if (condition()) {
-                ready = true;
-                loop.stop();
+            if (!ready.has_value() && condition()) {
+                complete(true);
             }
         };
-        loop.run();
+        // A stop from another render task must not finish this stage.
+        while (!ready.has_value()) {
+            loop.run();
+        }
         observer.didFinishRenderingFrameCallback = {};
-        return ready;
+        return *ready;
     };
     const auto image = [&] {
         gfx::BackendScope scope{*frontend.getBackend()};
@@ -275,8 +284,12 @@ TEST(LineGlow, OutsideUsesOnlyTheDisplayedTileAtMixedZoomAndAfterResize) {
     EXPECT_GT(channel(image(), staleExterior), 0x10u);
 
     map.jumpTo(CameraOptions().withCenter(LatLng{0, 0}).withZoom(1));
-    ASSERT_TRUE(awaitFrame(
-        [&] { return eastRequested && hasWitness(otherInside, "other") && hasWitness(parentInside, "parent"); }));
+    ASSERT_TRUE(awaitFrame([&] {
+        return eastRequested && hasWitness(otherInside, "other") && hasWitness(parentInside, "parent");
+    })) << "west requested="
+        << westRequested << ", east requested=" << eastRequested
+        << ", west child witness=" << hasWitness(otherInside, "other")
+        << ", east parent witness=" << hasWitness(parentInside, "parent");
     const auto mixed = image();
     EXPECT_EQ(channel(mixed, otherInside, 2), 0xdcu);
     EXPECT_GT(channel(mixed, siblingExterior), 0x10u);
