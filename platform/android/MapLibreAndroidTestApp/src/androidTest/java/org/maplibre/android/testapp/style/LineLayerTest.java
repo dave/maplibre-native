@@ -268,6 +268,19 @@ public class LineLayerTest extends BaseLayerTest {
 
   @Test
   @UiThreadTest
+  public void testLineGlowOutsideAsConstant() {
+    Timber.i("line-glow-outside");
+    assertNotNull(layer);
+    assertNull(layer.getLineGlowOutside().getValue());
+
+    // Set and Get
+    Boolean propertyValue = true;
+    layer.setProperties(lineGlowOutside(propertyValue));
+    assertEquals(layer.getLineGlowOutside().getValue(), propertyValue);
+  }
+
+  @Test
+  @UiThreadTest
   public void testLineOpacityTransition() {
     Timber.i("line-opacityTransitionOptions");
     assertNotNull(layer);

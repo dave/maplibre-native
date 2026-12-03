@@ -1875,6 +1875,26 @@ The unit is in density-independent pixels only for SDF sprites that were created
   }
 
   /**
+   * Internal use only
+   *
+   * @param value a Boolean value
+   * @return property wrapper around Boolean
+   */
+  public static PropertyValue<Boolean> lineGlowOutside(Boolean value) {
+    return new LayoutPropertyValue<>("line-glow-outside", value);
+  }
+
+  /**
+   * Internal use only
+   *
+   * @param value a Boolean value
+   * @return property wrapper around Boolean
+   */
+  public static PropertyValue<Expression> lineGlowOutside(Expression value) {
+    return new LayoutPropertyValue<>("line-glow-outside", value);
+  }
+
+  /**
    * Label placement relative to its geometry.
    *
    * @param value a String value

@@ -238,6 +238,28 @@
   XCTAssertEqual(self.style.layers.count, initialLayers.count);
 }
 
+- (void)testLineGlowOutsideRoundTripsOnAnAttachedLayer {
+  MLNShapeSource *source = [[MLNShapeSource alloc] initWithIdentifier:@"areaSource"
+                                                                shape:nil
+                                                              options:nil];
+  [self.style addSource:source];
+
+  MLNLineStyleLayer *layer = [[MLNLineStyleLayer alloc] initWithIdentifier:@"areaGlow"
+                                                                    source:source];
+  NSExpression *outside = [NSExpression expressionForConstantValue:@YES];
+  NSExpression *centered = [NSExpression expressionForConstantValue:@NO];
+  XCTAssertEqualObjects(layer.lineGlowOutside, centered);
+
+  layer.lineGlowOutside = outside;
+  [self.style addLayer:layer];
+  MLNLineStyleLayer *attached = (MLNLineStyleLayer *)[self.style layerWithIdentifier:@"areaGlow"];
+  XCTAssertEqualObjects(attached.lineGlowOutside, outside);
+  attached.lineGlowOutside = centered;
+  XCTAssertEqualObjects(attached.lineGlowOutside, centered);
+  attached.lineGlowOutside = nil;
+  XCTAssertEqualObjects(attached.lineGlowOutside, centered);
+}
+
 - (void)testAddingLayersTwice {
   MLNShapeSource *source = [[MLNShapeSource alloc] initWithIdentifier:@"shapeSource"
                                                                 shape:nil

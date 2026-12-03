@@ -84,6 +84,15 @@ jni::Local<jni::Object<>> LineLayer::getLineSortKey(jni::JNIEnv& env) {
     return std::move(*convert<jni::Local<jni::Object<>>>(env, toLineLayer(*layer).getLineSortKey()));
 }
 
+jni::Local<jni::Object<>> LineLayer::getLineGlowOutside(jni::JNIEnv& env) {
+    using namespace mln::android::conversion;
+    auto layer = layerPtr.get();
+    if (!layer) {
+        return std::move(*convert<jni::Local<jni::Object<>>>(env, style::LineLayer::getDefaultLineGlowOutside()));
+    }
+    return std::move(*convert<jni::Local<jni::Object<>>>(env, toLineLayer(*layer).getLineGlowOutside()));
+}
+
 jni::Local<jni::Object<>> LineLayer::getLineOpacity(jni::JNIEnv& env) {
     using namespace mln::android::conversion;
     auto layer = layerPtr.get();
@@ -447,6 +456,7 @@ void LineJavaLayerPeerFactory::registerNative(jni::JNIEnv& env) {
         METHOD(&LineLayer::getLineMiterLimit, "nativeGetLineMiterLimit"),
         METHOD(&LineLayer::getLineRoundLimit, "nativeGetLineRoundLimit"),
         METHOD(&LineLayer::getLineSortKey, "nativeGetLineSortKey"),
+        METHOD(&LineLayer::getLineGlowOutside, "nativeGetLineGlowOutside"),
         METHOD(&LineLayer::getLineOpacityTransition, "nativeGetLineOpacityTransition"),
         METHOD(&LineLayer::setLineOpacityTransition, "nativeSetLineOpacityTransition"),
         METHOD(&LineLayer::getLineOpacity, "nativeGetLineOpacity"),

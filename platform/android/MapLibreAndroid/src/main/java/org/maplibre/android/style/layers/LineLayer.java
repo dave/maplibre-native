@@ -204,6 +204,18 @@ public class LineLayer extends Layer {
   }
 
   /**
+   * Get the LineGlowOutside property
+   *
+   * @return property wrapper value around Boolean
+   */
+  @NonNull
+  @SuppressWarnings("unchecked")
+  public PropertyValue<Boolean> getLineGlowOutside() {
+    checkThread();
+    return (PropertyValue<Boolean>) new PropertyValue("line-glow-outside", nativeGetLineGlowOutside());
+  }
+
+  /**
    * Get the LineOpacity property
    *
    * @return property wrapper value around Float
@@ -610,6 +622,10 @@ public class LineLayer extends Layer {
   @NonNull
   @Keep
   private native Object nativeGetLineSortKey();
+
+  @NonNull
+  @Keep
+  private native Object nativeGetLineGlowOutside();
 
   @NonNull
   @Keep
