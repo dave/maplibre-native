@@ -67,6 +67,10 @@ public:
     // Sources whose symbols appear at full opacity when first placed (no
     // fade-in). A symbol a later placement drops still fades out.
     std::set<std::string> noFadeInSources;
+
+    /// The map's update generation when these parameters were made (see
+    /// `Map::getUpdateGeneration`).
+    uint64_t updateGeneration = 0;
 };
 
 } // namespace mln

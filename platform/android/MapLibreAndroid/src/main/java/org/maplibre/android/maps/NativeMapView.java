@@ -886,6 +886,14 @@ final class NativeMapView implements NativeMap {
   }
 
   @Override
+  public long getUpdateGeneration() {
+    if (checkState("nativeGetUpdateGeneration")) {
+      throw new IllegalStateException("getUpdateGeneration on a destroyed map");
+    }
+    return nativeGetUpdateGeneration();
+  }
+
+  @Override
   public void setTileCacheEnabled(boolean enabled) {
     if (checkState("setTileCacheEnabled")) {
       return;
@@ -1353,9 +1361,9 @@ final class NativeMapView implements NativeMap {
   }
 
   @Keep
-  private void onWillStartRenderingFrame() {
+  private void onWillStartRenderingFrame(long updateGeneration) {
     if (stateCallback != null) {
-      stateCallback.onWillStartRenderingFrame();
+      stateCallback.onWillStartRenderingFrame(updateGeneration);
     }
   }
 
@@ -1916,6 +1924,9 @@ final class NativeMapView implements NativeMap {
   private native int nativeGetPrefetchZoomDelta();
 
   @Keep
+  private native long nativeGetUpdateGeneration();
+
+  @Keep
   private native void nativeSetTileLodMinRadius(double radius);
 
   @Keep
@@ -2038,6 +2049,8 @@ final class NativeMapView implements NativeMap {
     void onDidFailLoadingMap(String error);
 
     void onWillStartRenderingFrame();
+
+    void onWillStartRenderingFrame(long updateGeneration);
 
     void onDidFinishRenderingFrame(boolean fully, RenderingStats stats);
 

@@ -63,7 +63,7 @@ public:
     void onWillStartLoadingMap() override;
     void onDidFinishLoadingMap() override;
     void onDidFailLoadingMap(MapLoadError, const std::string&) override;
-    void onWillStartRenderingFrame() override;
+    void onWillStartRenderingFrameForUpdate(uint64_t updateGeneration) override;
     void onDidFinishRenderingFrame(const MapObserver::RenderFrameStatus&) override;
     void onWillStartRenderingMap() override;
     void onDidFinishRenderingMap(MapObserver::RenderMode) override;
@@ -335,6 +335,8 @@ public:
     void setPrefetchZoomDelta(JNIEnv&, jni::jint);
 
     jni::jint getPrefetchZoomDelta(JNIEnv&);
+
+    jni::jlong getUpdateGeneration(JNIEnv&);
 
     void setTileCacheEnabled(JNIEnv&, jni::jboolean);
 

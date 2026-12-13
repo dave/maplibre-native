@@ -746,6 +746,44 @@ public class MapView extends FrameLayout implements NativeMapView.ViewCallback {
   }
 
   /**
+   * Set a callback that's invoked when the map will start rendering a frame, with the update
+   * generation that frame draws. Compare it with {@link #updateGeneration()}.
+   *
+   * @param listener The callback
+   */
+  public void addOnWillStartRenderingFrameWithGenerationListener(
+    @NonNull OnWillStartRenderingFrameWithGenerationListener listener) {
+    mapChangeReceiver.addOnWillStartRenderingFrameWithGenerationListener(listener);
+  }
+
+  /**
+   * Remove a callback added with
+   * {@link #addOnWillStartRenderingFrameWithGenerationListener(OnWillStartRenderingFrameWithGenerationListener)}.
+   *
+   * @param listener The callback
+   */
+  public void removeOnWillStartRenderingFrameWithGenerationListener(
+    @NonNull OnWillStartRenderingFrameWithGenerationListener listener) {
+    mapChangeReceiver.removeOnWillStartRenderingFrameWithGenerationListener(listener);
+  }
+
+  /**
+   * The map's update generation: a counter that the core increments each time a main-thread
+   * map mutation hands the renderer new update parameters. Read after a mutation, a frame whose
+   * {@link OnWillStartRenderingFrameWithGenerationListener} reports a generation at least this
+   * value draws that mutation. Call it on the main thread.
+   *
+   * @return the update generation after the last main-thread mutation
+   * @throws IllegalStateException if the map is not created yet or is destroyed
+   */
+  public long updateGeneration() {
+    if (nativeMapView == null) {
+      throw new IllegalStateException("updateGeneration before the map is created or after onDestroy");
+    }
+    return nativeMapView.getUpdateGeneration();
+  }
+
+  /**
    * Set a callback that's invoked when the map has finished rendering a frame.
    *
    * @param listener The callback that's invoked when the map has finished rendering a frame
@@ -1266,6 +1304,24 @@ public class MapView extends FrameLayout implements NativeMapView.ViewCallback {
      * Called when the map will start rendering a frame.
      */
     void onWillStartRenderingFrame();
+  }
+
+  /**
+   * Interface definition for a callback to be invoked when the map will start rendering a frame,
+   * with the update generation that frame draws.
+   * <p>
+   * {@link MapView#addOnWillStartRenderingFrameWithGenerationListener(OnWillStartRenderingFrameWithGenerationListener)}
+   * </p>
+   */
+  public interface OnWillStartRenderingFrameWithGenerationListener {
+    /**
+     * Called on the main thread when the map will start rendering a frame.
+     *
+     * @param updateGeneration the update generation of the update this frame draws; a frame
+     *                         that reports at least the {@link MapView#updateGeneration()} read
+     *                         after a mutation draws that mutation
+     */
+    void onWillStartRenderingFrame(long updateGeneration);
   }
 
   /**

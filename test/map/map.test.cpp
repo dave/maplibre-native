@@ -946,6 +946,35 @@ TEST(Map, DontLoadUnneededTiles) {
     }
 }
 
+// #3081: a frame names the update generation it draws, and that generation
+// is at least the one Map::getUpdateGeneration returns after the mutation.
+TEST(Map, FrameReportsUpdateGeneration) {
+    MapTest<> test{1, MapMode::Continuous};
+
+    std::vector<uint64_t> reported;
+    test.observer.willStartRenderingFrameForUpdateCallback = [&](uint64_t generation) {
+        reported.push_back(generation);
+    };
+
+    test.map.getStyle().loadJSON(util::read_file("test/fixtures/api/empty.json"));
+    const uint64_t afterLoad = test.map.getUpdateGeneration();
+    EXPECT_GT(afterLoad, 0u);
+
+    test.frontend.renderFrame();
+    ASSERT_EQ(1u, reported.size());
+    EXPECT_GE(reported.back(), afterLoad);
+
+    test.map.jumpTo(CameraOptions().withZoom(3));
+    const uint64_t afterJump = test.map.getUpdateGeneration();
+    EXPECT_GT(afterJump, afterLoad);
+    // The frame drawn before the jump names an older update.
+    EXPECT_LT(reported.back(), afterJump);
+
+    test.frontend.renderFrame();
+    ASSERT_EQ(2u, reported.size());
+    EXPECT_GE(reported.back(), afterJump);
+}
+
 TEST(Map, TEST_DISABLED_ON_CI(ContinuousRendering)) {
     util::RunLoop runLoop;
 

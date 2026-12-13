@@ -557,6 +557,10 @@ void Map::setPrefetchZoomDelta(uint8_t delta) {
     impl->onUpdate();
 }
 
+uint64_t Map::getUpdateGeneration() const {
+    return impl->updateGeneration;
+}
+
 uint8_t Map::getPrefetchZoomDelta() const {
     return impl->prefetchZoomDelta;
 }

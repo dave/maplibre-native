@@ -187,7 +187,7 @@ void Renderer::Impl::render(const RenderTree& renderTree, const std::shared_ptr<
         observer->onWillStartRenderingMap();
     }
 
-    observer->onWillStartRenderingFrame();
+    observer->onWillStartRenderingFrameForUpdate(updateParameters->updateGeneration);
 
     const TransformState& state = renderTreeParameters.transformParams.state;
     const EdgeInsets& frustumOffset = state.getFrustumOffset();

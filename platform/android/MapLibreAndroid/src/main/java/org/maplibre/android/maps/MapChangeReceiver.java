@@ -19,6 +19,8 @@ class MapChangeReceiver implements NativeMapView.StateCallback {
     = new CopyOnWriteArrayList<>();
   private final List<MapView.OnDidFailLoadingMapListener> onDidFailLoadingMapListenerList
     = new CopyOnWriteArrayList<>();
+  private final List<MapView.OnWillStartRenderingFrameWithGenerationListener>
+    onWillStartRenderingFrameWithGenerationList = new CopyOnWriteArrayList<>();
   private final List<MapView.OnWillStartRenderingFrameListener> onWillStartRenderingFrameList
     = new CopyOnWriteArrayList<>();
   private final List<MapView.OnDidFinishRenderingFrameListener> onDidFinishRenderingFrameList
@@ -161,6 +163,20 @@ class MapChangeReceiver implements NativeMapView.StateCallback {
       }
     } catch (Throwable err) {
       Logger.e(TAG, "Exception in onWillStartRenderingFrame", err);
+      throw err;
+    }
+  }
+
+  @Override
+  public void onWillStartRenderingFrame(long updateGeneration) {
+    onWillStartRenderingFrame();
+    try {
+      for (MapView.OnWillStartRenderingFrameWithGenerationListener listener
+        : onWillStartRenderingFrameWithGenerationList) {
+        listener.onWillStartRenderingFrame(updateGeneration);
+      }
+    } catch (Throwable err) {
+      Logger.e(TAG, "Exception in onWillStartRenderingFrame(updateGeneration)", err);
       throw err;
     }
   }
@@ -539,6 +555,16 @@ class MapChangeReceiver implements NativeMapView.StateCallback {
     onWillStartRenderingFrameList.remove(listener);
   }
 
+  void addOnWillStartRenderingFrameWithGenerationListener(
+    MapView.OnWillStartRenderingFrameWithGenerationListener listener) {
+    onWillStartRenderingFrameWithGenerationList.add(listener);
+  }
+
+  void removeOnWillStartRenderingFrameWithGenerationListener(
+    MapView.OnWillStartRenderingFrameWithGenerationListener listener) {
+    onWillStartRenderingFrameWithGenerationList.remove(listener);
+  }
+
   void addOnDidFinishRenderingFrameListener(MapView.OnDidFinishRenderingFrameListener listener) {
     onDidFinishRenderingFrameList.add(listener);
   }
@@ -731,6 +757,7 @@ class MapChangeReceiver implements NativeMapView.StateCallback {
     onDidFinishLoadingMapListenerList.clear();
     onDidFailLoadingMapListenerList.clear();
     onWillStartRenderingFrameList.clear();
+    onWillStartRenderingFrameWithGenerationList.clear();
     onDidFinishRenderingFrameList.clear();
     onWillStartRenderingMapListenerList.clear();
     onDidFinishRenderingMapListenerList.clear();

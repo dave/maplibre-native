@@ -155,6 +155,14 @@ public:
     void setPrefetchZoomDelta(uint8_t delta);
     uint8_t getPrefetchZoomDelta() const;
 
+    /// The update generation: a counter that the map increments each time it
+    /// hands the renderer new update parameters (after each map mutation).
+    /// Read on the map thread, after a mutation, it names the first update
+    /// that holds that mutation. A frame that reports a generation at least
+    /// this value through `MapObserver::onWillStartRenderingFrameForUpdate`
+    /// draws that mutation.
+    uint64_t getUpdateGeneration() const;
+
     // Debug
     void setDebug(MapDebugOptions);
     MapDebugOptions getDebug() const;

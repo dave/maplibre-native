@@ -359,6 +359,20 @@ class MapChangeReceiverTest : BaseTest() {
     }
 
     @Test
+    fun testOnWillStartRenderingFrameWithGenerationListener() {
+        val listener = Mockito.mock(MapView.OnWillStartRenderingFrameWithGenerationListener::class.java)
+        val plain = Mockito.mock(OnWillStartRenderingFrameListener::class.java)
+        mapChangeEventManager!!.addOnWillStartRenderingFrameWithGenerationListener(listener)
+        mapChangeEventManager!!.addOnWillStartRenderingFrameListener(plain)
+        mapChangeEventManager!!.onWillStartRenderingFrame(7L)
+        Mockito.verify(listener).onWillStartRenderingFrame(7L)
+        Mockito.verify(plain).onWillStartRenderingFrame()
+        mapChangeEventManager!!.removeOnWillStartRenderingFrameWithGenerationListener(listener)
+        mapChangeEventManager!!.onWillStartRenderingFrame(8L)
+        Mockito.verify(listener, Mockito.never()).onWillStartRenderingFrame(8L)
+    }
+
+    @Test
     fun testOnWillStartRenderingFrameListener() {
         mapChangeEventManager!!.addOnWillStartRenderingFrameListener(
             onWillStartRenderingFrameListener

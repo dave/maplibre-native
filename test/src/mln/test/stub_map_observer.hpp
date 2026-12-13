@@ -38,6 +38,12 @@ public:
         }
     }
 
+    void onWillStartRenderingFrameForUpdate(uint64_t updateGeneration) final {
+        if (willStartRenderingFrameForUpdateCallback) {
+            willStartRenderingFrameForUpdateCallback(updateGeneration);
+        }
+    }
+
     void onDidBecomeIdle() final {
         if (didBecomeIdleCallback) {
             didBecomeIdleCallback();
@@ -100,6 +106,7 @@ public:
     std::function<void()> didFinishLoadingStyleCallback;
     std::function<void(RenderFrameStatus)> didFinishRenderingFrameCallback;
     std::function<void()> didBecomeIdleCallback;
+    std::function<void(uint64_t)> willStartRenderingFrameForUpdateCallback;
     std::function<void(gfx::ShaderRegistry&)> onRegisterShadersCallback;
     std::function<void(shaders::BuiltIn, gfx::Backend::Type, const std::string&)> onPreCompileShaderCallback;
     std::function<void(shaders::BuiltIn, gfx::Backend::Type, const std::string&)> onPostCompileShaderCallback;

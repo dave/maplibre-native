@@ -51,6 +51,10 @@ public:
 
     void onWillStartRenderingFrame() override { delegate.invoke(&RendererObserver::onWillStartRenderingFrame); }
 
+    void onWillStartRenderingFrameForUpdate(uint64_t updateGeneration) override {
+        delegate.invoke(&RendererObserver::onWillStartRenderingFrameForUpdate, updateGeneration);
+    }
+
     void onDidFinishRenderingFrame(RenderMode mode,
                                    bool repaintNeeded,
                                    bool placementChanged,

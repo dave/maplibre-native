@@ -41,6 +41,13 @@ public:
     /// Start of frame, initial is the first frame for this map
     virtual void onWillStartRenderingFrame() {}
 
+    /// Start of frame, with the update generation of the update parameters
+    /// this frame draws (`UpdateParameters::updateGeneration`). The renderer
+    /// calls this one; by default it calls `onWillStartRenderingFrame()`.
+    virtual void onWillStartRenderingFrameForUpdate(uint64_t /*updateGeneration*/) {
+        onWillStartRenderingFrame();
+    }
+
     /// End of frame, booleans flags that a repaint is required and that placement changed.
     virtual void onDidFinishRenderingFrame(RenderMode, bool /*repaint*/, bool /*placementChanged*/) {}
 

@@ -169,11 +169,12 @@ void NativeMapView::onDidFailLoadingMap(MapLoadError, const std::string& error) 
     });
 }
 
-void NativeMapView::onWillStartRenderingFrame() {
+void NativeMapView::onWillStartRenderingFrameForUpdate(uint64_t updateGeneration) {
     assert(vm != nullptr);
-    withNativePeer(javaPeer, [](auto& env, const jni::Class<NativeMapView>& cls, const auto& peer) {
-        static const auto onWillStartRenderingFrame = cls.GetMethod<void()>(env, "onWillStartRenderingFrame");
-        peer.Call(env, onWillStartRenderingFrame);
+    withNativePeer(javaPeer, [&](auto& env, const jni::Class<NativeMapView>& cls, const auto& peer) {
+        static const auto onWillStartRenderingFrame = cls.GetMethod<void(jni::jlong)>(env,
+                                                                                     "onWillStartRenderingFrame");
+        peer.Call(env, onWillStartRenderingFrame, static_cast<jni::jlong>(updateGeneration));
     });
 }
 
@@ -1369,6 +1370,10 @@ jni::jint NativeMapView::getPrefetchZoomDelta(JNIEnv&) {
     return jni::jint(map->getPrefetchZoomDelta());
 }
 
+jni::jlong NativeMapView::getUpdateGeneration(JNIEnv&) {
+    return jni::jlong(map->getUpdateGeneration());
+}
+
 void NativeMapView::setTileCacheEnabled(JNIEnv&, jni::jboolean enabled) {
     rendererFrontend->setTileCacheEnabled(enabled);
 }
@@ -1583,6 +1588,7 @@ void NativeMapView::registerNative(jni::JNIEnv& env) {
         METHOD(&NativeMapView::getPrefetchTiles, "nativeGetPrefetchTiles"),
         METHOD(&NativeMapView::setPrefetchZoomDelta, "nativeSetPrefetchZoomDelta"),
         METHOD(&NativeMapView::getPrefetchZoomDelta, "nativeGetPrefetchZoomDelta"),
+        METHOD(&NativeMapView::getUpdateGeneration, "nativeGetUpdateGeneration"),
         METHOD(&NativeMapView::setTileCacheEnabled, "nativeSetTileCacheEnabled"),
         METHOD(&NativeMapView::getTileCacheEnabled, "nativeGetTileCacheEnabled"),
         METHOD(&NativeMapView::setTileLodMinRadius, "nativeSetTileLodMinRadius"),

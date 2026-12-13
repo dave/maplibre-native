@@ -61,6 +61,7 @@ public:
     void onInvalidate() final;
     void onResourceError(std::exception_ptr) final;
     void onWillStartRenderingFrame() final;
+    void onWillStartRenderingFrameForUpdate(uint64_t updateGeneration) final;
     void onDidFinishRenderingFrame(RenderMode, bool, bool, std::shared_ptr<gfx::RenderingStats>) final;
     void onWillStartRenderingMap() final;
     void onDidFinishRenderingMap() final;
@@ -120,6 +121,10 @@ public:
     double tileLodZoomShift = 0;
     TileLodMode tileLodMode = TileLodMode::Default;
     std::set<std::string> noFadeInSources;
+
+    // Incremented on the map thread each time onUpdate hands the renderer
+    // new update parameters. See Map::getUpdateGeneration.
+    uint64_t updateGeneration = 0;
 };
 
 // Forward declaration of this method is required for the MapProjection class

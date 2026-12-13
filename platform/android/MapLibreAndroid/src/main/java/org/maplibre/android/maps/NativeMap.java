@@ -289,6 +289,8 @@ interface NativeMap {
   @IntRange(from = 0)
   int getPrefetchZoomDelta();
 
+  long getUpdateGeneration();
+
   void setTileCacheEnabled(boolean enabled);
 
   boolean getTileCacheEnabled();

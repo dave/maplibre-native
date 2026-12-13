@@ -142,7 +142,8 @@ void Map::Impl::onUpdate() {
                                .tileLodPitchThreshold = tileLodPitchThreshold,
                                .tileLodZoomShift = tileLodZoomShift,
                                .tileLodMode = tileLodMode,
-                               .noFadeInSources = noFadeInSources};
+                               .noFadeInSources = noFadeInSources,
+                               .updateGeneration = ++updateGeneration};
 
     rendererFrontend.update(std::make_shared<UpdateParameters>(std::move(params)));
 }
@@ -237,6 +238,16 @@ void Map::Impl::onResourceError(std::exception_ptr error) {
     if (mode != MapMode::Continuous && stillImageRequest) {
         auto request = std::move(stillImageRequest);
         request->callback(error);
+    }
+}
+
+void Map::Impl::onWillStartRenderingFrameForUpdate(uint64_t updateGeneration_) {
+    if (mode == MapMode::Continuous) {
+        observer.onWillStartRenderingFrameForUpdate(updateGeneration_);
+
+        if (actionJournal) {
+            actionJournal->impl->onWillStartRenderingFrame();
+        }
     }
 }
 
