@@ -61,9 +61,7 @@ public:
     /// Start of frame, with the update generation this frame draws (see
     /// `Map::getUpdateGeneration`). By default it calls
     /// `onWillStartRenderingFrame()`.
-    virtual void onWillStartRenderingFrameForUpdate(uint64_t /*updateGeneration*/) {
-        onWillStartRenderingFrame();
-    }
+    virtual void onWillStartRenderingFrameForUpdate(uint64_t /*updateGeneration*/) { onWillStartRenderingFrame(); }
     virtual void onDidFinishRenderingFrame(const RenderFrameStatus&) {}
     virtual void onWillStartRenderingMap() {}
     virtual void onDidFinishRenderingMap(RenderMode) {}

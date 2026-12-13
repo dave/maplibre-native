@@ -172,8 +172,7 @@ void NativeMapView::onDidFailLoadingMap(MapLoadError, const std::string& error) 
 void NativeMapView::onWillStartRenderingFrameForUpdate(uint64_t updateGeneration) {
     assert(vm != nullptr);
     withNativePeer(javaPeer, [&](auto& env, const jni::Class<NativeMapView>& cls, const auto& peer) {
-        static const auto onWillStartRenderingFrame = cls.GetMethod<void(jni::jlong)>(env,
-                                                                                     "onWillStartRenderingFrame");
+        static const auto onWillStartRenderingFrame = cls.GetMethod<void(jni::jlong)>(env, "onWillStartRenderingFrame");
         peer.Call(env, onWillStartRenderingFrame, static_cast<jni::jlong>(updateGeneration));
     });
 }
