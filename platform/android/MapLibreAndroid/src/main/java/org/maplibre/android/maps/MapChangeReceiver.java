@@ -168,15 +168,15 @@ class MapChangeReceiver implements NativeMapView.StateCallback {
   }
 
   @Override
-  public void onWillStartRenderingFrame(long updateGeneration) {
+  public void onWillStartRenderingFrame(long updateGeneration, long frameStartNanos) {
     onWillStartRenderingFrame();
     try {
       for (MapView.OnWillStartRenderingFrameWithGenerationListener listener
         : onWillStartRenderingFrameWithGenerationList) {
-        listener.onWillStartRenderingFrame(updateGeneration);
+        listener.onWillStartRenderingFrame(updateGeneration, frameStartNanos);
       }
     } catch (Throwable err) {
-      Logger.e(TAG, "Exception in onWillStartRenderingFrame(updateGeneration)", err);
+      Logger.e(TAG, "Exception in onWillStartRenderingFrame(updateGeneration, frameStartNanos)", err);
       throw err;
     }
   }

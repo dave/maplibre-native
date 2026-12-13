@@ -952,17 +952,28 @@ TEST(Map, FrameReportsUpdateGeneration) {
     MapTest<> test{1, MapMode::Continuous};
 
     std::vector<uint64_t> reported;
-    test.observer.willStartRenderingFrameForUpdateCallback = [&](uint64_t generation) {
+    std::vector<int64_t> startNanos;
+    test.observer.willStartRenderingFrameForUpdateCallback = [&](uint64_t generation, int64_t frameStartNanos) {
         reported.push_back(generation);
+        startNanos.push_back(frameStartNanos);
+    };
+    const auto steadyNanos = [] {
+        return std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now().time_since_epoch())
+            .count();
     };
 
     test.map.getStyle().loadJSON(util::read_file("test/fixtures/api/empty.json"));
     const uint64_t afterLoad = test.map.getUpdateGeneration();
     EXPECT_GT(afterLoad, 0u);
 
+    const int64_t beforeFirst = steadyNanos();
     test.frontend.renderFrame();
+    const int64_t afterFirst = steadyNanos();
     ASSERT_EQ(1u, reported.size());
     EXPECT_GE(reported.back(), afterLoad);
+    // The frame start time is on the steady (monotonic) clock, inside the frame.
+    EXPECT_GE(startNanos.back(), beforeFirst);
+    EXPECT_LE(startNanos.back(), afterFirst);
 
     test.map.jumpTo(CameraOptions().withZoom(3));
     const uint64_t afterJump = test.map.getUpdateGeneration();
@@ -970,9 +981,13 @@ TEST(Map, FrameReportsUpdateGeneration) {
     // The frame drawn before the jump names an older update.
     EXPECT_LT(reported.back(), afterJump);
 
+    const int64_t beforeSecond = steadyNanos();
     test.frontend.renderFrame();
+    const int64_t afterSecond = steadyNanos();
     ASSERT_EQ(2u, reported.size());
     EXPECT_GE(reported.back(), afterJump);
+    EXPECT_GE(startNanos.back(), beforeSecond);
+    EXPECT_LE(startNanos.back(), afterSecond);
 }
 
 TEST(Map, TEST_DISABLED_ON_CI(ContinuousRendering)) {

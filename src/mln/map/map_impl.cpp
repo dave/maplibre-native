@@ -241,9 +241,9 @@ void Map::Impl::onResourceError(std::exception_ptr error) {
     }
 }
 
-void Map::Impl::onWillStartRenderingFrameForUpdate(uint64_t updateGeneration_) {
+void Map::Impl::onWillStartRenderingFrameForUpdate(uint64_t updateGeneration_, int64_t frameStartNanos) {
     if (mode == MapMode::Continuous) {
-        observer.onWillStartRenderingFrameForUpdate(updateGeneration_);
+        observer.onWillStartRenderingFrameForUpdate(updateGeneration_, frameStartNanos);
 
         if (actionJournal) {
             actionJournal->impl->onWillStartRenderingFrame();

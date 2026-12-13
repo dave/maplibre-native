@@ -169,11 +169,15 @@ void NativeMapView::onDidFailLoadingMap(MapLoadError, const std::string& error) 
     });
 }
 
-void NativeMapView::onWillStartRenderingFrameForUpdate(uint64_t updateGeneration) {
+void NativeMapView::onWillStartRenderingFrameForUpdate(uint64_t updateGeneration, int64_t frameStartNanos) {
     assert(vm != nullptr);
     withNativePeer(javaPeer, [&](auto& env, const jni::Class<NativeMapView>& cls, const auto& peer) {
-        static const auto onWillStartRenderingFrame = cls.GetMethod<void(jni::jlong)>(env, "onWillStartRenderingFrame");
-        peer.Call(env, onWillStartRenderingFrame, static_cast<jni::jlong>(updateGeneration));
+        static const auto onWillStartRenderingFrame = cls.GetMethod<void(jni::jlong, jni::jlong)>(
+            env, "onWillStartRenderingFrame");
+        peer.Call(env,
+                  onWillStartRenderingFrame,
+                  static_cast<jni::jlong>(updateGeneration),
+                  static_cast<jni::jlong>(frameStartNanos));
     });
 }
 

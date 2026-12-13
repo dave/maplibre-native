@@ -24,6 +24,8 @@
 #include <mln/renderer/layer_tweaker.hpp>
 #include <mln/renderer/render_target.hpp>
 
+#include <chrono>
+
 #if MLN_RENDER_BACKEND_METAL
 #include <mln/mtl/renderer_backend.hpp>
 #include <Metal/MTLCaptureManager.hpp>
@@ -187,7 +189,10 @@ void Renderer::Impl::render(const RenderTree& renderTree, const std::shared_ptr<
         observer->onWillStartRenderingMap();
     }
 
-    observer->onWillStartRenderingFrameForUpdate(updateParameters->updateGeneration);
+    const int64_t frameStartNanos = std::chrono::duration_cast<std::chrono::nanoseconds>(
+                                        std::chrono::steady_clock::now().time_since_epoch())
+                                        .count();
+    observer->onWillStartRenderingFrameForUpdate(updateParameters->updateGeneration, frameStartNanos);
 
     const TransformState& state = renderTreeParameters.transformParams.state;
     const EdgeInsets& frustumOffset = state.getFrustumOffset();

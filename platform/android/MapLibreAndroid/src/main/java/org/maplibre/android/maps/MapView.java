@@ -1308,7 +1308,7 @@ public class MapView extends FrameLayout implements NativeMapView.ViewCallback {
 
   /**
    * Interface definition for a callback to be invoked when the map will start rendering a frame,
-   * with the update generation that frame draws.
+   * with the update generation that frame draws and the monotonic time it took that update.
    * <p>
    * {@link MapView#addOnWillStartRenderingFrameWithGenerationListener(OnWillStartRenderingFrameWithGenerationListener)}
    * </p>
@@ -1320,8 +1320,11 @@ public class MapView extends FrameLayout implements NativeMapView.ViewCallback {
      * @param updateGeneration the update generation of the update this frame draws; a frame
      *                         that reports at least the {@link MapView#updateGeneration()} read
      *                         after a mutation draws that mutation
+     * @param frameStartNanos  the time, on the render thread, at which this frame took its update,
+     *                         in nanoseconds of CLOCK_MONOTONIC (the clock of
+     *                         {@link System#nanoTime()} and of SurfaceTexture.getTimestamp())
      */
-    void onWillStartRenderingFrame(long updateGeneration);
+    void onWillStartRenderingFrame(long updateGeneration, long frameStartNanos);
   }
 
   /**

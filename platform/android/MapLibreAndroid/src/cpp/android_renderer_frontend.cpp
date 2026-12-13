@@ -51,8 +51,8 @@ public:
 
     void onWillStartRenderingFrame() override { delegate.invoke(&RendererObserver::onWillStartRenderingFrame); }
 
-    void onWillStartRenderingFrameForUpdate(uint64_t updateGeneration) override {
-        delegate.invoke(&RendererObserver::onWillStartRenderingFrameForUpdate, updateGeneration);
+    void onWillStartRenderingFrameForUpdate(uint64_t updateGeneration, int64_t frameStartNanos) override {
+        delegate.invoke(&RendererObserver::onWillStartRenderingFrameForUpdate, updateGeneration, frameStartNanos);
     }
 
     void onDidFinishRenderingFrame(RenderMode mode,

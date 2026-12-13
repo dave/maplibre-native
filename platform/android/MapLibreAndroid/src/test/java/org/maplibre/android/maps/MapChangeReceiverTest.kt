@@ -364,12 +364,13 @@ class MapChangeReceiverTest : BaseTest() {
         val plain = Mockito.mock(OnWillStartRenderingFrameListener::class.java)
         mapChangeEventManager!!.addOnWillStartRenderingFrameWithGenerationListener(listener)
         mapChangeEventManager!!.addOnWillStartRenderingFrameListener(plain)
-        mapChangeEventManager!!.onWillStartRenderingFrame(7L)
-        Mockito.verify(listener).onWillStartRenderingFrame(7L)
+        mapChangeEventManager!!.onWillStartRenderingFrame(7L, 123_456_789L)
+        Mockito.verify(listener).onWillStartRenderingFrame(7L, 123_456_789L)
         Mockito.verify(plain).onWillStartRenderingFrame()
         mapChangeEventManager!!.removeOnWillStartRenderingFrameWithGenerationListener(listener)
-        mapChangeEventManager!!.onWillStartRenderingFrame(8L)
-        Mockito.verify(listener, Mockito.never()).onWillStartRenderingFrame(8L)
+        mapChangeEventManager!!.onWillStartRenderingFrame(8L, 223_456_789L)
+        Mockito.verify(listener, Mockito.never())
+            .onWillStartRenderingFrame(ArgumentMatchers.eq(8L), ArgumentMatchers.anyLong())
     }
 
     @Test

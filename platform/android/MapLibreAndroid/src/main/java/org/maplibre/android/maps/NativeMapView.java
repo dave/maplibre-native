@@ -1361,9 +1361,9 @@ final class NativeMapView implements NativeMap {
   }
 
   @Keep
-  private void onWillStartRenderingFrame(long updateGeneration) {
+  private void onWillStartRenderingFrame(long updateGeneration, long frameStartNanos) {
     if (stateCallback != null) {
-      stateCallback.onWillStartRenderingFrame(updateGeneration);
+      stateCallback.onWillStartRenderingFrame(updateGeneration, frameStartNanos);
     }
   }
 
@@ -2050,7 +2050,7 @@ final class NativeMapView implements NativeMap {
 
     void onWillStartRenderingFrame();
 
-    void onWillStartRenderingFrame(long updateGeneration);
+    void onWillStartRenderingFrame(long updateGeneration, long frameStartNanos);
 
     void onDidFinishRenderingFrame(boolean fully, RenderingStats stats);
 

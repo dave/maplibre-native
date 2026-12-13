@@ -58,10 +58,14 @@ public:
     virtual void onDidFinishLoadingMap() {}
     virtual void onDidFailLoadingMap(MapLoadError, const std::string&) {}
     virtual void onWillStartRenderingFrame() {}
-    /// Start of frame, with the update generation this frame draws (see
+    /// Start of frame, with the update generation this frame draws and the
+    /// monotonic time it took its update (see
     /// `Map::getUpdateGeneration`). By default it calls
     /// `onWillStartRenderingFrame()`.
-    virtual void onWillStartRenderingFrameForUpdate(uint64_t /*updateGeneration*/) { onWillStartRenderingFrame(); }
+    /// `frameStartNanos`: see `RendererObserver::onWillStartRenderingFrameForUpdate`.
+    virtual void onWillStartRenderingFrameForUpdate(uint64_t /*updateGeneration*/, int64_t /*frameStartNanos*/) {
+        onWillStartRenderingFrame();
+    }
     virtual void onDidFinishRenderingFrame(const RenderFrameStatus&) {}
     virtual void onWillStartRenderingMap() {}
     virtual void onDidFinishRenderingMap(RenderMode) {}

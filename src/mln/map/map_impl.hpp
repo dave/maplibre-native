@@ -61,7 +61,7 @@ public:
     void onInvalidate() final;
     void onResourceError(std::exception_ptr) final;
     void onWillStartRenderingFrame() final;
-    void onWillStartRenderingFrameForUpdate(uint64_t updateGeneration) final;
+    void onWillStartRenderingFrameForUpdate(uint64_t updateGeneration, int64_t frameStartNanos) final;
     void onDidFinishRenderingFrame(RenderMode, bool, bool, std::shared_ptr<gfx::RenderingStats>) final;
     void onWillStartRenderingMap() final;
     void onDidFinishRenderingMap() final;

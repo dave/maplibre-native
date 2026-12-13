@@ -63,7 +63,7 @@ public:
     void onWillStartLoadingMap() override;
     void onDidFinishLoadingMap() override;
     void onDidFailLoadingMap(MapLoadError, const std::string&) override;
-    void onWillStartRenderingFrameForUpdate(uint64_t updateGeneration) override;
+    void onWillStartRenderingFrameForUpdate(uint64_t updateGeneration, int64_t frameStartNanos) override;
     void onDidFinishRenderingFrame(const MapObserver::RenderFrameStatus&) override;
     void onWillStartRenderingMap() override;
     void onDidFinishRenderingMap(MapObserver::RenderMode) override;
