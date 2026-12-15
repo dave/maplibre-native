@@ -1,15 +1,22 @@
 package org.maplibre.android.maps.renderer.textureview;
 
+import android.graphics.SurfaceTexture;
+import android.os.Build;
+import android.os.Handler;
+import android.os.Looper;
 import android.view.TextureView;
 
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
+import androidx.annotation.RequiresApi;
 import androidx.annotation.UiThread;
 
 import org.maplibre.android.log.Logger;
+import org.maplibre.android.maps.MapView;
 import org.maplibre.android.maps.renderer.egl.EGLConfigChooser;
 
 import java.lang.ref.WeakReference;
+import java.util.concurrent.atomic.AtomicLong;
 
 import javax.microedition.khronos.egl.EGL10;
 import javax.microedition.khronos.egl.EGL11;
@@ -26,10 +33,35 @@ import javax.microedition.khronos.opengles.GL10;
  */
 public class GLTextureViewRenderThread extends TextureViewRenderThread {
 
+  private static final long REVEAL_GATE_TIMEOUT_MS = 250L;
+  private static final long AWAITING_LATCH_WATCHDOG_MS = 250L;
+
+  private enum PresentationState {
+    LIVE,
+    HOLDING,
+    ARMED_FOR_REVEAL,
+    AWAITING_LATCH
+  }
+
   @NonNull
   private final EGLHolder eglHolder;
 
+  @NonNull
+  private final Handler mainHandler = new Handler(Looper.getMainLooper());
+
   private boolean destroyContext;
+
+  // Guarded by lock
+  private PresentationState holdState = PresentationState.LIVE;
+  private long armedUpdateGen;
+  @Nullable
+  private MapView.RevealSwapListener revealSwapListener;
+  private boolean dirtyWhileHeld;
+  private boolean waitingForPreHoldLiveLatch;
+  private int revealToken;
+  private int awaitingLatchToken;
+  @Nullable
+  private Runnable awaitingLatchWatchdog;
 
   /**
    * Create a render thread for the given TextureView / Maprenderer combination.
@@ -41,6 +73,161 @@ public class GLTextureViewRenderThread extends TextureViewRenderThread {
   public GLTextureViewRenderThread(@NonNull TextureView textureView, @NonNull TextureViewMapRenderer mapRenderer) {
     super(textureView, mapRenderer);
     this.eglHolder = new EGLHolder(new WeakReference<>(textureView), mapRenderer.isTranslucentSurface());
+  }
+
+  @Override
+  @UiThread
+  void holdPresentation() {
+    Runnable watchdogToCancel = null;
+    GatedSurfaceTexture gatedToRelease = null;
+    synchronized (lock) {
+      if (holdState == PresentationState.ARMED_FOR_REVEAL
+          || holdState == PresentationState.AWAITING_LATCH) {
+        watchdogToCancel = awaitingLatchWatchdog;
+        awaitingLatchWatchdog = null;
+        awaitingLatchToken++;
+        revealToken++;
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+          gatedToRelease = gatedSurfaceTexture;
+        }
+      }
+      holdState = PresentationState.HOLDING;
+      armedUpdateGen = 0L;
+      revealSwapListener = null;
+      waitingForPreHoldLiveLatch = false;
+      lock.notifyAll();
+    }
+    if (watchdogToCancel != null) {
+      mainHandler.removeCallbacks(watchdogToCancel);
+    }
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && gatedToRelease != null) {
+      gatedToRelease.releaseGateAndFlush();
+    }
+  }
+
+  @Override
+  @UiThread
+  void returnToPresentationHold() {
+    holdPresentation();
+  }
+
+  @Override
+  @UiThread
+  void armRevealSwap(long armedGen, @NonNull MapView.RevealSwapListener listener) {
+    Runnable watchdogToCancel = null;
+    GatedSurfaceTexture gatedToRelease = null;
+    synchronized (lock) {
+      if (holdState == PresentationState.AWAITING_LATCH) {
+        watchdogToCancel = awaitingLatchWatchdog;
+        awaitingLatchWatchdog = null;
+        awaitingLatchToken++;
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+          gatedToRelease = gatedSurfaceTexture;
+        }
+      }
+      revealToken++;
+      holdState = PresentationState.ARMED_FOR_REVEAL;
+      armedUpdateGen = armedGen;
+      revealSwapListener = listener;
+      waitingForPreHoldLiveLatch = false;
+      requestRender = true;
+      lock.notifyAll();
+    }
+    if (watchdogToCancel != null) {
+      mainHandler.removeCallbacks(watchdogToCancel);
+    }
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && gatedToRelease != null) {
+      gatedToRelease.releaseGateAndFlush();
+    }
+  }
+
+  @Override
+  @UiThread
+  boolean flushRevealToTextureView() {
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) {
+      return false;
+    }
+    GatedSurfaceTexture gated;
+    synchronized (lock) {
+      gated = gatedSurfaceTexture;
+    }
+    return gated != null && gated.flushRevealToTextureView();
+  }
+
+  @Override
+  void releasePresentation(boolean requestRepaint) {
+    Runnable watchdogToCancel;
+    GatedSurfaceTexture gatedToRelease = null;
+    synchronized (lock) {
+      watchdogToCancel = awaitingLatchWatchdog;
+      awaitingLatchWatchdog = null;
+      awaitingLatchToken++;
+      revealToken++;
+      boolean wasDirty = dirtyWhileHeld;
+      boolean wasNonLive = holdState != PresentationState.LIVE;
+      holdState = PresentationState.LIVE;
+      armedUpdateGen = 0L;
+      revealSwapListener = null;
+      dirtyWhileHeld = false;
+      waitingForPreHoldLiveLatch = false;
+      if (requestRepaint && wasDirty) {
+        requestRender = true;
+      }
+      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+        gatedToRelease = gatedSurfaceTexture;
+      }
+      if (wasNonLive || (requestRepaint && wasDirty)) {
+        lock.notifyAll();
+      }
+    }
+    if (watchdogToCancel != null) {
+      mainHandler.removeCallbacks(watchdogToCancel);
+    }
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && gatedToRelease != null) {
+      gatedToRelease.releaseGateAndFlush();
+    }
+  }
+
+  @Override
+  @UiThread
+  boolean isPresentationGateCaptured() {
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) {
+      return false;
+    }
+    GatedSurfaceTexture gated;
+    synchronized (lock) {
+      gated = gatedSurfaceTexture;
+    }
+    return gated != null && gated.isListenerCaptured();
+  }
+
+  @Override
+  @UiThread
+  public void onSurfaceTextureUpdated(SurfaceTexture surfaceTexture) {
+    Runnable watchdogToCancel = null;
+    synchronized (lock) {
+      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && gatedSurfaceTexture != null) {
+        gatedSurfaceTexture.markTextureUpdated();
+      }
+      if (holdState == PresentationState.AWAITING_LATCH) {
+        watchdogToCancel = awaitingLatchWatchdog;
+        awaitingLatchWatchdog = null;
+        awaitingLatchToken++;
+        revealToken++;
+        holdState = PresentationState.LIVE;
+        revealSwapListener = null;
+        dirtyWhileHeld = false;
+        waitingForPreHoldLiveLatch = false;
+        lock.notifyAll();
+      } else if (holdState == PresentationState.ARMED_FOR_REVEAL && waitingForPreHoldLiveLatch) {
+        waitingForPreHoldLiveLatch = false;
+        requestRender = true;
+        lock.notifyAll();
+      }
+    }
+    if (watchdogToCancel != null) {
+      mainHandler.removeCallbacks(watchdogToCancel);
+    }
   }
 
   // Thread implementation
@@ -84,7 +271,8 @@ public class GLTextureViewRenderThread extends TextureViewRenderThread {
               break;
             }
 
-            if (surfaceTexture != null && !paused && requestRender) {
+            if (surfaceTexture != null && !paused && requestRender
+                && holdState != PresentationState.AWAITING_LATCH) {
 
               w = width;
               h = height;
@@ -164,30 +352,74 @@ public class GLTextureViewRenderThread extends TextureViewRenderThread {
         }
 
         // Time to render a frame
-        mapRenderer.onDrawFrame();
+        long renderedGen = mapRenderer.onDrawFrameWithGeneration();
+
+        int currentRevealToken = 0;
+        int currentLatchToken = 0;
+        MapView.RevealSwapListener currentListener = null;
+        GatedSurfaceTexture currentGatedSt = null;
+        boolean skipSwap = false;
+        boolean performGatedRevealSwap = false;
+
+        synchronized (lock) {
+          if (holdState == PresentationState.HOLDING) {
+            dirtyWhileHeld = true;
+            skipSwap = true;
+          } else if (holdState == PresentationState.AWAITING_LATCH) {
+            skipSwap = true;
+          } else if (holdState == PresentationState.ARMED_FOR_REVEAL) {
+            GatedSurfaceTexture gated = Build.VERSION.SDK_INT >= Build.VERSION_CODES.O
+                ? gatedSurfaceTexture
+                : null;
+            if (renderedGen <= 0L || renderedGen < armedUpdateGen) {
+              // A8: armed update generation not yet consumed; skip swap and wait for next render.
+              dirtyWhileHeld = true;
+              skipSwap = true;
+            } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O
+                && gated != null
+                && gated.isLiveFramePending()) {
+              // A1: pre-hold live frame still pending onSurfaceTextureUpdated; wait via callback.
+              dirtyWhileHeld = true;
+              waitingForPreHoldLiveLatch = true;
+              skipSwap = true;
+            } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O
+                && gated != null
+                && gated.isListenerCaptured()) {
+              holdState = PresentationState.AWAITING_LATCH;
+              awaitingLatchToken++;
+              currentLatchToken = awaitingLatchToken;
+              currentRevealToken = revealToken;
+              currentListener = revealSwapListener;
+              currentGatedSt = gated;
+              waitingForPreHoldLiveLatch = false;
+              performGatedRevealSwap = true;
+            } else {
+              holdState = PresentationState.LIVE;
+              revealSwapListener = null;
+              dirtyWhileHeld = false;
+              waitingForPreHoldLiveLatch = false;
+              lock.notifyAll();
+            }
+          }
+        }
+
+        if (skipSwap) {
+          continue;
+        }
+
+        if (performGatedRevealSwap && Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+          performArmedRevealSwap(
+              renderedGen,
+              currentRevealToken,
+              currentLatchToken,
+              currentListener,
+              currentGatedSt);
+          continue;
+        }
 
         // Swap and check the result
         int swapError = eglHolder.swap();
-        switch (swapError) {
-          case EGL10.EGL_SUCCESS:
-            break;
-          case EGL11.EGL_CONTEXT_LOST:
-            Logger.w(TAG, "Context lost. Waiting for re-aquire");
-            synchronized (lock) {
-              surfaceTexture = null;
-              destroySurface = true;
-              destroyContext = true;
-            }
-            break;
-          default:
-            Logger.w(TAG, String.format("eglSwapBuffer error: %s. Waiting or new surface", swapError));
-            // Probably lost the surface. Clear the current one and
-            // wait for a new one to be set
-            synchronized (lock) {
-              surfaceTexture = null;
-              destroySurface = true;
-            }
-        }
+        handleSwapError(swapError);
 
       }
 
@@ -198,11 +430,173 @@ public class GLTextureViewRenderThread extends TextureViewRenderThread {
       eglHolder.cleanup();
 
       // Signal we're done
+      Runnable watchdogToCancel;
       synchronized (lock) {
+        watchdogToCancel = awaitingLatchWatchdog;
+        awaitingLatchWatchdog = null;
+        awaitingLatchToken++;
+        revealToken++;
+        holdState = PresentationState.LIVE;
+        revealSwapListener = null;
         this.hasNativeSurface = false;
         this.exited = true;
         lock.notifyAll();
       }
+      if (watchdogToCancel != null) {
+        mainHandler.removeCallbacks(watchdogToCancel);
+      }
+    }
+  }
+
+  @RequiresApi(Build.VERSION_CODES.O)
+  private void performArmedRevealSwap(final long renderedGen,
+                                      final int myRevealToken,
+                                      final int myLatchToken,
+                                      @Nullable final MapView.RevealSwapListener listener,
+                                      @NonNull final GatedSurfaceTexture gatedSt) {
+    final AtomicLong swapMonotonicNanos = new AtomicLong(0L);
+
+    final Runnable onFrameIntercepted = () -> {
+      MapView.RevealSwapListener activeListener;
+      synchronized (lock) {
+        if (revealToken != myRevealToken) {
+          return;
+        }
+        activeListener = listener;
+      }
+      if (activeListener != null) {
+        long monoNs = swapMonotonicNanos.get();
+        if (monoNs == 0L) {
+          monoNs = System.nanoTime();
+        }
+        activeListener.onRevealFrameSwapped(renderedGen, monoNs);
+      }
+    };
+
+    final Runnable onGateTimeout = () -> {
+      Runnable watchdogToCancel;
+      MapView.RevealSwapListener activeListener;
+      synchronized (lock) {
+        if (revealToken != myRevealToken) {
+          return;
+        }
+        watchdogToCancel = awaitingLatchWatchdog;
+        awaitingLatchWatchdog = null;
+        awaitingLatchToken++;
+        revealToken++;
+        holdState = PresentationState.LIVE;
+        revealSwapListener = null;
+        dirtyWhileHeld = false;
+        waitingForPreHoldLiveLatch = false;
+        activeListener = listener;
+        lock.notifyAll();
+      }
+      if (watchdogToCancel != null) {
+        mainHandler.removeCallbacks(watchdogToCancel);
+      }
+      if (activeListener != null) {
+        activeListener.onRevealGateTimeout();
+      }
+    };
+
+    // Arm the SurfaceTexture gate strictly BEFORE eglSwapBuffers().
+    gatedSt.armRevealGate(REVEAL_GATE_TIMEOUT_MS, onFrameIntercepted, onGateTimeout);
+
+    final int swapError = eglHolder.swap();
+    if (swapError != EGL10.EGL_SUCCESS) {
+      // A6: release gate cleanly (marshaled to main thread) and notify listener of swap failure.
+      gatedSt.releaseGateAndFlush();
+      Runnable watchdogToCancel = null;
+      boolean shouldNotify = false;
+      synchronized (lock) {
+        if (revealToken == myRevealToken) {
+          watchdogToCancel = awaitingLatchWatchdog;
+          awaitingLatchWatchdog = null;
+          awaitingLatchToken++;
+          revealToken++;
+          holdState = PresentationState.LIVE;
+          revealSwapListener = null;
+          dirtyWhileHeld = false;
+          waitingForPreHoldLiveLatch = false;
+          shouldNotify = listener != null;
+          lock.notifyAll();
+        }
+      }
+      if (watchdogToCancel != null) {
+        mainHandler.removeCallbacks(watchdogToCancel);
+      }
+      if (shouldNotify) {
+        mainHandler.post(() -> listener.onRevealSwapFailed(swapError));
+      }
+      handleSwapError(swapError);
+      return;
+    }
+
+    swapMonotonicNanos.set(System.nanoTime());
+
+    // A2: arm a 250 ms AWAITING_LATCH watchdog on mainHandler if still waiting for latch.
+    final Runnable watchdog = () -> handleAwaitingLatchTimeout(myLatchToken);
+    boolean scheduleWatchdog = false;
+    synchronized (lock) {
+      if (holdState == PresentationState.AWAITING_LATCH && awaitingLatchToken == myLatchToken) {
+        awaitingLatchWatchdog = watchdog;
+        scheduleWatchdog = true;
+      }
+    }
+    if (scheduleWatchdog) {
+      mainHandler.postDelayed(watchdog, AWAITING_LATCH_WATCHDOG_MS);
+    }
+  }
+
+  private void handleAwaitingLatchTimeout(int token) {
+    MapView.RevealSwapListener activeListener;
+    GatedSurfaceTexture gatedToRelease = null;
+    synchronized (lock) {
+      if (holdState != PresentationState.AWAITING_LATCH || awaitingLatchToken != token) {
+        return;
+      }
+      awaitingLatchWatchdog = null;
+      awaitingLatchToken++;
+      revealToken++;
+      holdState = PresentationState.LIVE;
+      activeListener = revealSwapListener;
+      revealSwapListener = null;
+      dirtyWhileHeld = false;
+      waitingForPreHoldLiveLatch = false;
+      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+        gatedToRelease = gatedSurfaceTexture;
+      }
+      lock.notifyAll();
+    }
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && gatedToRelease != null) {
+      gatedToRelease.releaseGateAndFlush();
+    }
+    if (activeListener != null) {
+      activeListener.onRevealGateTimeout();
+    }
+  }
+
+  private void handleSwapError(int swapError) {
+    switch (swapError) {
+      case EGL10.EGL_SUCCESS:
+        break;
+      case EGL11.EGL_CONTEXT_LOST:
+        Logger.w(TAG, "Context lost. Waiting for re-aquire");
+        synchronized (lock) {
+          surfaceTexture = null;
+          destroySurface = true;
+          destroyContext = true;
+        }
+        break;
+      default:
+        Logger.w(TAG, String.format("eglSwapBuffer error: %s. Waiting or new surface", swapError));
+        // Probably lost the surface. Clear the current one and
+        // wait for a new one to be set
+        synchronized (lock) {
+          surfaceTexture = null;
+          destroySurface = true;
+        }
+        break;
     }
   }
 

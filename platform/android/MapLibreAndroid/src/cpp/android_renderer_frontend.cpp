@@ -142,7 +142,7 @@ void AndroidRendererFrontend::init(jni::JNIEnv& env, const jni::Object<MapRender
                     android::UniqueEnv _env = android::AttachEnv();
                     auto mapRendererRef = weakMapRenderer->get(*_env);
                     if (mapRendererRef) {
-                        self->mapRenderer.update(std::move(self->updateParams));
+                        self->mapRenderer.update(std::move(self->updateParams), self->pendingUpdateGeneration);
                         self->mapRenderer.requestRender(*_env, mapRendererRef);
                     }
                 } catch (const std::exception& exception) {
@@ -169,6 +169,7 @@ void AndroidRendererFrontend::setObserver(RendererObserver& observer) {
 void AndroidRendererFrontend::update(std::shared_ptr<UpdateParameters> params) {
     MLN_TRACE_FUNC();
     updateParams = std::move(params);
+    pendingUpdateGeneration = mapRenderer.bumpUpdateGeneration();
     updateAsyncTask->send();
 }
 

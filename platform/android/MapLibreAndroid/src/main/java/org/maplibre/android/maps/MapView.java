@@ -29,6 +29,7 @@ import org.maplibre.android.constants.MapLibreConstants;
 import org.maplibre.android.exceptions.MapLibreConfigurationException;
 import org.maplibre.android.location.LocationComponent;
 import org.maplibre.android.maps.renderer.MapRenderer;
+import org.maplibre.android.maps.renderer.textureview.TextureViewMapRenderer;
 import org.maplibre.android.maps.widgets.CompassView;
 import org.maplibre.android.net.ConnectivityReceiver;
 import org.maplibre.android.storage.FileSource;
@@ -489,6 +490,146 @@ public class MapView extends FrameLayout implements NativeMapView.ViewCallback {
       throw new IllegalStateException("Calling MapView#getRenderingRefreshMode before mapRenderer is created.");
     }
     return mapRenderer.getRenderingRefreshMode();
+  }
+
+  @Override
+  protected void onVisibilityChanged(@NonNull View changedView, int visibility) {
+    super.onVisibilityChanged(changedView, visibility);
+    if (visibility != View.VISIBLE && !destroyed && mapRenderer instanceof TextureViewMapRenderer) {
+      ((TextureViewMapRenderer) mapRenderer).releasePresentation(false);
+    }
+  }
+
+  /**
+   * Returns the latest main-thread render update generation accepted by the renderer frontend.
+   * Works for both {@code TextureView} and {@code SurfaceView} renderers.
+   *
+   * @return the latest monotonic update generation, or {@code 0L} if destroyed or uninitialized
+   */
+  public long currentUpdateGeneration() {
+    if (destroyed || mapRenderer == null) {
+      return 0L;
+    }
+    return mapRenderer.currentUpdateGeneration();
+  }
+
+  /**
+   * Holds {@code TextureView} buffer presentation while allowing off-screen renders to continue
+   * advancing tiles, layout, and observers.
+   */
+  @UiThread
+  public void holdPresentation() {
+    if (destroyed || mapRenderer == null) {
+      return;
+    }
+    if (mapRenderer instanceof TextureViewMapRenderer) {
+      ((TextureViewMapRenderer) mapRenderer).holdPresentation();
+    }
+  }
+
+  /**
+   * Returns an armed or awaiting-latch presentation state cleanly back to presentation hold.
+   */
+  @UiThread
+  public void returnToPresentationHold() {
+    if (destroyed || mapRenderer == null) {
+      return;
+    }
+    if (mapRenderer instanceof TextureViewMapRenderer) {
+      ((TextureViewMapRenderer) mapRenderer).returnToPresentationHold();
+    }
+  }
+
+  /**
+   * Arms a one-shot gated reveal swap once the renderer consumes at least {@code armedGen}.
+   *
+   * @param armedGen the minimum update generation required before swapping
+   * @param listener callback invoked on the main thread when the reveal frame is intercepted,
+   *                 times out, or fails to swap
+   */
+  @UiThread
+  public void armRevealSwap(long armedGen, @NonNull RevealSwapListener listener) {
+    if (destroyed || mapRenderer == null) {
+      return;
+    }
+    if (mapRenderer instanceof TextureViewMapRenderer) {
+      ((TextureViewMapRenderer) mapRenderer).armRevealSwap(armedGen, listener);
+    }
+  }
+
+  /**
+   * Flushes an intercepted reveal frame synchronously to {@code TextureView} on the main thread
+   * so it latches in the current compositor frame.
+   *
+   * @return {@code true} if an intercepted reveal frame was flushed, {@code false} otherwise
+   */
+  @UiThread
+  public boolean flushRevealToTextureView() {
+    if (destroyed || mapRenderer == null) {
+      return false;
+    }
+    if (mapRenderer instanceof TextureViewMapRenderer) {
+      return ((TextureViewMapRenderer) mapRenderer).flushRevealToTextureView();
+    }
+    return false;
+  }
+
+  /**
+   * Releases any active presentation hold or reveal gate and schedules a repaint if frames
+   * were rendered while held.
+   */
+  @UiThread
+  public void releasePresentation() {
+    if (destroyed || mapRenderer == null) {
+      return;
+    }
+    if (mapRenderer instanceof TextureViewMapRenderer) {
+      ((TextureViewMapRenderer) mapRenderer).releasePresentation();
+    }
+  }
+
+  /**
+   * Returns whether the {@code TextureView} presentation gate has captured the view's
+   * {@code SurfaceTexture} frame listener and is ready for atomic reveal gating.
+   *
+   * @return {@code true} if the presentation gate listener is currently attached
+   */
+  @UiThread
+  public boolean isPresentationGateCaptured() {
+    if (destroyed || mapRenderer == null) {
+      return false;
+    }
+    if (mapRenderer instanceof TextureViewMapRenderer) {
+      return ((TextureViewMapRenderer) mapRenderer).isPresentationGateCaptured();
+    }
+    return false;
+  }
+
+  /**
+   * Callback interface for gated reveal swap events on {@link MapView}.
+   */
+  public interface RevealSwapListener {
+
+    /**
+     * Invoked on the main thread after the reveal frame has been swapped and intercepted in
+     * {@code BufferQueue}, ready for synchronous flush via {@link #flushRevealToTextureView()}.
+     *
+     * @param renderedGen        the update generation rendered into the swapped frame
+     * @param swapMonotonicNanos monotonic {@link System#nanoTime()} timestamp of the swap
+     */
+    void onRevealFrameSwapped(long renderedGen, long swapMonotonicNanos);
+
+    /**
+     * Invoked on the main thread if the reveal gate or post-flush latch watchdog timed out.
+     */
+    void onRevealGateTimeout();
+
+    /**
+     * Invoked on the main thread if {@code eglSwapBuffers} returned a non-success EGL error.
+     *
+     * @param eglError the EGL error code returned by {@code eglGetError()}
+     */
+    void onRevealSwapFailed(int eglError);
   }
 
   /**

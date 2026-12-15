@@ -170,11 +170,20 @@ void MapRenderer::requestRender(JNIEnv& env, jni::Local<jni::Object<MapRenderer>
     }
 }
 
-void MapRenderer::update(std::shared_ptr<UpdateParameters> params) {
+uint64_t MapRenderer::bumpUpdateGeneration() {
+    return latestUpdateGeneration.fetch_add(1, std::memory_order_acq_rel) + 1;
+}
+
+jni::jlong MapRenderer::currentUpdateGeneration(JNIEnv&) {
+    return static_cast<jni::jlong>(latestUpdateGeneration.load(std::memory_order_acquire));
+}
+
+void MapRenderer::update(std::shared_ptr<UpdateParameters> params, uint64_t generation) {
     try {
         // Lock on the parameters
         std::scoped_lock lock(updateMutex);
         updateParameters = std::move(params);
+        pendingUpdateGeneration = generation;
     } catch (const std::exception& exception) {
         Log::Error(Event::Android, std::string("MapRenderer::update failed: ") + exception.what());
     }
@@ -218,6 +227,7 @@ void MapRenderer::resetRenderer() {
     {
         std::scoped_lock lock(updateMutex);
         updateParameters.reset();
+        pendingUpdateGeneration = 0;
     }
 
     {
@@ -247,17 +257,19 @@ void MapRenderer::scheduleSnapshot(std::unique_ptr<SnapshotCallback> callback) {
     requestRender();
 }
 
-void MapRenderer::render(JNIEnv&) {
+jni::jlong MapRenderer::render(JNIEnv&) {
     assert(renderer);
 
     std::shared_ptr<UpdateParameters> params;
+    uint64_t renderedGen = 0;
     {
         // Lock on the parameters
         std::unique_lock<std::mutex> lock(updateMutex);
-        if (!updateParameters) return;
+        if (!updateParameters) return -1;
 
         // Hold on to the update parameters during render
         params = updateParameters;
+        renderedGen = pendingUpdateGeneration;
     }
 
     // Activate the backend
@@ -280,6 +292,8 @@ void MapRenderer::render(JNIEnv&) {
         snapshotCallback->operator()(backend->readFramebuffer());
         snapshotCallback.reset();
     }
+
+    return static_cast<jni::jlong>(renderedGen);
 }
 
 void MapRenderer::onSurfaceCreated(JNIEnv& env, const jni::Object<AndroidSurface>& surface) {
@@ -395,6 +409,7 @@ void MapRenderer::registerNative(jni::JNIEnv& env) {
         "nativeInitialize",
         "finalize",
         METHOD(&MapRenderer::render, "nativeRender"),
+        METHOD(&MapRenderer::currentUpdateGeneration, "nativeCurrentUpdateGeneration"),
         METHOD(&MapRenderer::onRendererReset, "nativeReset"),
         METHOD(&MapRenderer::onSurfaceCreated, "nativeOnSurfaceCreated"),
         METHOD(&MapRenderer::onSurfaceChanged, "nativeOnSurfaceChanged"),

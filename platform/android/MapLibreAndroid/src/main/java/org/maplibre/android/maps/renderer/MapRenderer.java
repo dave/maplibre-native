@@ -125,9 +125,15 @@ public abstract class MapRenderer implements MapRendererScheduler {
 
   @CallSuper
   protected void onDrawFrame() {
+    onDrawFrameWithGeneration();
+  }
+
+  @CallSuper
+  protected long onDrawFrameWithGeneration() {
     long startTime = System.nanoTime();
+    long renderedGeneration = -1L;
     try {
-      nativeRender();
+      renderedGeneration = nativeRender();
     } catch (java.lang.Error error) {
       Logger.e(TAG, error.getMessage());
     }
@@ -142,6 +148,11 @@ public abstract class MapRenderer implements MapRendererScheduler {
     if (onFpsChangedListener != null) {
       updateFps();
     }
+    return renderedGeneration;
+  }
+
+  public long currentUpdateGeneration() {
+    return nativeCurrentUpdateGeneration();
   }
 
   public void setSwapBehaviorFlush(boolean flush) {
@@ -178,7 +189,9 @@ public abstract class MapRenderer implements MapRendererScheduler {
 
   protected native void nativeReset();
 
-  private native void nativeRender();
+  private native long nativeRender();
+
+  private native long nativeCurrentUpdateGeneration();
 
   private native void nativeSetSwapBehaviorFlush(boolean flush);
 

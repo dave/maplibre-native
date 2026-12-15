@@ -6,6 +6,7 @@
 #include <mln/util/geo.hpp>
 #include <mln/util/run_loop.hpp>
 
+#include <cstdint>
 #include <functional>
 #include <memory>
 #include <vector>
@@ -83,6 +84,7 @@ private:
     util::RunLoop* mapRunLoop;
     std::unique_ptr<util::AsyncTask> updateAsyncTask;
     std::shared_ptr<UpdateParameters> updateParams;
+    uint64_t pendingUpdateGeneration = 0;
 };
 
 } // namespace android

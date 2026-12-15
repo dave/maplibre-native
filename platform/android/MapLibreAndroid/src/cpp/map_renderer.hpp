@@ -4,6 +4,8 @@
 #include <mln/actor/scheduler.hpp>
 #include <mln/util/image.hpp>
 
+#include <atomic>
+#include <cstdint>
 #include <memory>
 #include <mutex>
 #include <utility>
@@ -63,10 +65,12 @@ public:
     // this instead of Renderer#setObserver directly
     void setObserver(std::shared_ptr<RendererObserver>);
 
-    // Sets the new update parameters to use on subsequent
-    // renders. Be sure to trigger a render with
-    // requestRender().
-    void update(std::shared_ptr<UpdateParameters>);
+    // Sets the new update parameters and their causal update generation to use
+    // on subsequent renders. Be sure to trigger a render with requestRender().
+    void update(std::shared_ptr<UpdateParameters>, uint64_t generation);
+
+    // Monotonically bumps and returns the latest main-thread update generation.
+    uint64_t bumpUpdateGeneration();
 
     // Gives a handle to the Renderer to enable actions on
     // any thread.
@@ -120,8 +124,11 @@ private:
     // Resets the renderer
     void resetRenderer();
 
-    // Renders a frame.
-    void render(JNIEnv&);
+    // Renders a frame and returns the update generation rendered, or -1 if no
+    // update parameters were available.
+    jni::jlong render(JNIEnv&);
+
+    jni::jlong currentUpdateGeneration(JNIEnv&);
 
     void onSurfaceCreated(JNIEnv&, const jni::Object<AndroidSurface>& surface);
 
@@ -155,7 +162,9 @@ private:
     UniqueANativeWindow window;
 
     std::shared_ptr<UpdateParameters> updateParameters;
+    uint64_t pendingUpdateGeneration = 0;
     std::mutex updateMutex;
+    std::atomic<uint64_t> latestUpdateGeneration{0};
 
     std::atomic<bool> destroyed{false};
 

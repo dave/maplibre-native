@@ -7,6 +7,7 @@ import android.view.View;
 
 import androidx.annotation.NonNull;
 
+import org.maplibre.android.maps.MapView;
 import org.maplibre.android.maps.renderer.MapRenderer;
 
 /**
@@ -79,6 +80,50 @@ public class TextureViewMapRenderer extends MapRenderer {
   @Override
   protected void onDrawFrame() {
     super.onDrawFrame();
+  }
+
+  /**
+   * Overridden to provide package access
+   */
+  @Override
+  protected long onDrawFrameWithGeneration() {
+    return super.onDrawFrameWithGeneration();
+  }
+
+  public void holdPresentation() {
+    if (renderThread != null) {
+      renderThread.holdPresentation();
+    }
+  }
+
+  public void returnToPresentationHold() {
+    if (renderThread != null) {
+      renderThread.returnToPresentationHold();
+    }
+  }
+
+  public void armRevealSwap(long armedGen, @NonNull MapView.RevealSwapListener listener) {
+    if (renderThread != null) {
+      renderThread.armRevealSwap(armedGen, listener);
+    }
+  }
+
+  public boolean flushRevealToTextureView() {
+    return renderThread != null && renderThread.flushRevealToTextureView();
+  }
+
+  public void releasePresentation() {
+    releasePresentation(true);
+  }
+
+  public void releasePresentation(boolean requestRepaint) {
+    if (renderThread != null) {
+      renderThread.releasePresentation(requestRepaint);
+    }
+  }
+
+  public boolean isPresentationGateCaptured() {
+    return renderThread != null && renderThread.isPresentationGateCaptured();
   }
 
   /**
