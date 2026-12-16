@@ -261,4 +261,17 @@ public class GatedSurfaceTextureTest {
     assertEquals(1, forwardedCount.get());
     assertEquals(GatedSurfaceTexture.GateState.PASS_THROUGH, gated.getGateState());
   }
+
+  @Test
+  public void clearLiveFramePendingResetsFlagAfterFlush() {
+    AtomicInteger forwardedCount = new AtomicInteger();
+    gated.setOnFrameAvailableListener(st -> forwardedCount.incrementAndGet());
+    gated.armRevealGate(250L, null, null);
+    gated.handleFrameAvailable(gated);
+    assertTrue(gated.flushRevealToTextureView());
+    assertTrue(gated.isLiveFramePending());
+
+    gated.clearLiveFramePending();
+    assertFalse(gated.isLiveFramePending());
+  }
 }

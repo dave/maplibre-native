@@ -158,13 +158,19 @@ public class GLTextureViewRenderThread extends TextureViewRenderThread {
   void releasePresentation(boolean requestRepaint) {
     Runnable watchdogToCancel;
     GatedSurfaceTexture gatedToRelease = null;
+    MapView.RevealSwapListener externalListener = null;
+    final int notifyToken;
     synchronized (lock) {
       watchdogToCancel = awaitingLatchWatchdog;
       awaitingLatchWatchdog = null;
       awaitingLatchToken++;
       revealToken++;
+      notifyToken = revealToken;
       boolean wasDirty = dirtyWhileHeld;
       boolean wasNonLive = holdState != PresentationState.LIVE;
+      if (!requestRepaint && holdState == PresentationState.ARMED_FOR_REVEAL) {
+        externalListener = revealSwapListener;
+      }
       holdState = PresentationState.LIVE;
       armedUpdateGen = 0L;
       revealSwapListener = null;
@@ -185,6 +191,24 @@ public class GLTextureViewRenderThread extends TextureViewRenderThread {
     }
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && gatedToRelease != null) {
       gatedToRelease.releaseGateAndFlush();
+      if (!requestRepaint) {
+        gatedToRelease.clearLiveFramePending();
+      }
+    }
+    if (externalListener != null) {
+      final MapView.RevealSwapListener toNotify = externalListener;
+      if (Looper.myLooper() == Looper.getMainLooper()) {
+        toNotify.onPresentationReleasedExternally();
+      } else {
+        mainHandler.post(() -> {
+          synchronized (lock) {
+            if (revealToken != notifyToken) {
+              return;
+            }
+          }
+          toNotify.onPresentationReleasedExternally();
+        });
+      }
     }
   }
 
@@ -357,6 +381,8 @@ public class GLTextureViewRenderThread extends TextureViewRenderThread {
         int currentRevealToken = 0;
         int currentLatchToken = 0;
         MapView.RevealSwapListener currentListener = null;
+        MapView.RevealSwapListener externalFallbackListener = null;
+        int externalFallbackToken = 0;
         GatedSurfaceTexture currentGatedSt = null;
         boolean skipSwap = false;
         boolean performGatedRevealSwap = false;
@@ -394,13 +420,30 @@ public class GLTextureViewRenderThread extends TextureViewRenderThread {
               waitingForPreHoldLiveLatch = false;
               performGatedRevealSwap = true;
             } else {
+              externalFallbackListener = revealSwapListener;
+              revealToken++;
+              externalFallbackToken = revealToken;
               holdState = PresentationState.LIVE;
+              armedUpdateGen = 0L;
               revealSwapListener = null;
               dirtyWhileHeld = false;
               waitingForPreHoldLiveLatch = false;
               lock.notifyAll();
             }
           }
+        }
+
+        if (externalFallbackListener != null) {
+          final MapView.RevealSwapListener toNotify = externalFallbackListener;
+          final int token = externalFallbackToken;
+          mainHandler.post(() -> {
+            synchronized (lock) {
+              if (revealToken != token) {
+                return;
+              }
+            }
+            toNotify.onPresentationReleasedExternally();
+          });
         }
 
         if (skipSwap) {
@@ -508,12 +551,14 @@ public class GLTextureViewRenderThread extends TextureViewRenderThread {
       gatedSt.releaseGateAndFlush();
       Runnable watchdogToCancel = null;
       boolean shouldNotify = false;
+      int notifyToken = 0;
       synchronized (lock) {
         if (revealToken == myRevealToken) {
           watchdogToCancel = awaitingLatchWatchdog;
           awaitingLatchWatchdog = null;
           awaitingLatchToken++;
           revealToken++;
+          notifyToken = revealToken;
           holdState = PresentationState.LIVE;
           revealSwapListener = null;
           dirtyWhileHeld = false;
@@ -526,7 +571,15 @@ public class GLTextureViewRenderThread extends TextureViewRenderThread {
         mainHandler.removeCallbacks(watchdogToCancel);
       }
       if (shouldNotify) {
-        mainHandler.post(() -> listener.onRevealSwapFailed(swapError));
+        final int token = notifyToken;
+        mainHandler.post(() -> {
+          synchronized (lock) {
+            if (revealToken != token) {
+              return;
+            }
+          }
+          listener.onRevealSwapFailed(swapError);
+        });
       }
       handleSwapError(swapError);
       return;
@@ -570,6 +623,7 @@ public class GLTextureViewRenderThread extends TextureViewRenderThread {
     }
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && gatedToRelease != null) {
       gatedToRelease.releaseGateAndFlush();
+      gatedToRelease.clearLiveFramePending();
     }
     if (activeListener != null) {
       activeListener.onRevealGateTimeout();

@@ -630,6 +630,14 @@ public class MapView extends FrameLayout implements NativeMapView.ViewCallback {
      * @param eglError the EGL error code returned by {@code eglGetError()}
      */
     void onRevealSwapFailed(int eglError);
+
+    /**
+     * Invoked on the main thread when the renderer releases an armed reveal presentation
+     * internally (e.g. surface resize, visibility loss, listener detach, or uncaptured gate)
+     * so callers can clear armed state and fall back without waiting for a timeout.
+     */
+    default void onPresentationReleasedExternally() {
+    }
   }
 
   /**

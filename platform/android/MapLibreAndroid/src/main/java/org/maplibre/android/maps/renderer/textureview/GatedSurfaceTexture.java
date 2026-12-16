@@ -222,6 +222,17 @@ class GatedSurfaceTexture extends SurfaceTexture {
   }
 
   /**
+   * Clears {@code liveFramePending} when a latch watchdog times out or presentation is released
+   * while invisible/resized so the next armed reveal does not stall waiting for a latch that will
+   * never arrive.
+   */
+  void clearLiveFramePending() {
+    synchronized (gateLock) {
+      liveFramePending = false;
+    }
+  }
+
+  /**
    * Idempotent abort / escape hatch. Cancels any pending safety timeout.
    * <ul>
    *   <li>If {@link GateState#FRAME_INTERCEPTED}: transitions to {@link GateState#PASS_THROUGH}
