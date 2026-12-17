@@ -81,12 +81,12 @@ public class GLTextureViewRenderThread extends TextureViewRenderThread {
     Runnable watchdogToCancel = null;
     GatedSurfaceTexture gatedToRelease = null;
     synchronized (lock) {
+      revealToken++;
       if (holdState == PresentationState.ARMED_FOR_REVEAL
           || holdState == PresentationState.AWAITING_LATCH) {
         watchdogToCancel = awaitingLatchWatchdog;
         awaitingLatchWatchdog = null;
         awaitingLatchToken++;
-        revealToken++;
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
           gatedToRelease = gatedSurfaceTexture;
         }
@@ -168,7 +168,9 @@ public class GLTextureViewRenderThread extends TextureViewRenderThread {
       notifyToken = revealToken;
       boolean wasDirty = dirtyWhileHeld;
       boolean wasNonLive = holdState != PresentationState.LIVE;
-      if (!requestRepaint && holdState == PresentationState.ARMED_FOR_REVEAL) {
+      if (!requestRepaint
+          && (holdState == PresentationState.ARMED_FOR_REVEAL
+              || holdState == PresentationState.AWAITING_LATCH)) {
         externalListener = revealSwapListener;
       }
       holdState = PresentationState.LIVE;
@@ -542,8 +544,28 @@ public class GLTextureViewRenderThread extends TextureViewRenderThread {
       }
     };
 
-    // Arm the SurfaceTexture gate strictly BEFORE eglSwapBuffers().
-    gatedSt.armRevealGate(REVEAL_GATE_TIMEOUT_MS, onFrameIntercepted, onGateTimeout);
+    // Arm the SurfaceTexture gate under lock strictly BEFORE eglSwapBuffers() so a concurrent
+    // releasePresentation() or holdPresentation() cannot run releaseGateAndFlush() before
+    // armRevealGate(). Lock order is strictly lock -> gateLock.
+    boolean plainSwap = false;
+    synchronized (lock) {
+      if (revealToken == myRevealToken) {
+        gatedSt.armRevealGate(REVEAL_GATE_TIMEOUT_MS, onFrameIntercepted, onGateTimeout);
+      } else if (holdState == PresentationState.LIVE) {
+        plainSwap = true;
+      } else if (holdState == PresentationState.HOLDING) {
+        dirtyWhileHeld = true;
+        return;
+      } else {
+        return;
+      }
+    }
+
+    if (plainSwap) {
+      int swapError = eglHolder.swap();
+      handleSwapError(swapError);
+      return;
+    }
 
     final int swapError = eglHolder.swap();
     if (swapError != EGL10.EGL_SUCCESS) {
