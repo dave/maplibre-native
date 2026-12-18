@@ -177,6 +177,22 @@ void GeometryTileWorker::setLayersQuietly(std::vector<Immutable<LayerProperties>
     globalState = std::move(globalState_);
     availableImages = std::move(availableImages_);
     featureIndex.reset();
+    renderData.clear();
+    layouts.clear();
+    pendingGlyphDependencies.glyphs.clear();
+    pendingGlyphDependencies.shapes.clear();
+    pendingImageDependencies.clear();
+    ++imageCorrelationID;
+
+    switch (state) {
+        case Idle:
+        case Coalescing:
+            break;
+        case NeedsParse:
+        case NeedsSymbolLayout:
+            state = Coalescing;
+            break;
+    }
 }
 
 void GeometryTileWorker::setLayers(std::vector<Immutable<LayerProperties>> layers_,
@@ -214,6 +230,13 @@ void GeometryTileWorker::reset(uint64_t correlationID_) {
     layers = std::nullopt;
     data = std::nullopt;
     correlationID = correlationID_;
+    featureIndex.reset();
+    renderData.clear();
+    layouts.clear();
+    pendingGlyphDependencies.glyphs.clear();
+    pendingGlyphDependencies.shapes.clear();
+    pendingImageDependencies.clear();
+    ++imageCorrelationID;
 
     switch (state) {
         case Idle:
@@ -398,6 +421,9 @@ void GeometryTileWorker::onImagesAvailable(ImageMap newIconMap,
 void GeometryTileWorker::requestNewGlyphs(const GlyphDependencies& glyphDependencies) {
     MLN_TRACE_FUNC();
 
+    pendingGlyphDependencies.glyphs.clear();
+    pendingGlyphDependencies.shapes.clear();
+
     for (auto& fontDependencies : glyphDependencies.glyphs) {
         auto fontGlyphs = glyphMap.find(FontStackHasher()(fontDependencies.first));
         for (auto glyphID : fontDependencies.second) {
@@ -425,9 +451,10 @@ void GeometryTileWorker::requestNewImages(const ImageDependencies& imageDependen
     MLN_TRACE_FUNC();
 
     pendingImageDependencies = imageDependencies;
+    ++imageCorrelationID;
 
     if (!pendingImageDependencies.empty()) {
-        parent.invoke(&GeometryTile::getImages, std::make_pair(pendingImageDependencies, ++imageCorrelationID));
+        parent.invoke(&GeometryTile::getImages, std::make_pair(pendingImageDependencies, imageCorrelationID));
     }
 }
 

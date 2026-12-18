@@ -24,9 +24,11 @@
 #include <mln/test/stub_file_source.hpp>
 #include <mln/text/local_glyph_rasterizer.hpp>
 #include <mln/util/io.hpp>
+#include <mln/actor/scheduler.hpp>
 #include <mln/gfx/backend_scope.hpp>
 #include <mln/gfx/headless_backend.hpp>
 
+#include <deque>
 #include <memory>
 
 using namespace mln;
@@ -402,4 +404,271 @@ TEST(GeoJSONTile, ALaneUpdateKeepsTheIconWhenTheGlyphsAreFetched) {
     EXPECT_TRUE(bucket->hasTextData());
     EXPECT_TRUE(bucket->hasIconData()) << "the layout dropped the icon";
     t.releaseGlyphs(std::move(tile));
+}
+
+namespace {
+
+/** Single-threaded scheduler that runs queued actor messages on demand. */
+class ManualScheduler final : public Scheduler {
+public:
+    void schedule(std::function<void()>&& fn) override { queue.push_back(std::move(fn)); }
+    void schedule(const util::SimpleIdentity, std::function<void()>&& fn) override { queue.push_back(std::move(fn)); }
+    mapbox::base::WeakPtr<Scheduler> makeWeakPtr() override { return weakFactory.makeWeakPtr(); }
+    void waitForEmpty(const util::SimpleIdentity) override { runAll(); }
+
+    bool empty() const { return queue.empty(); }
+
+    bool runOne() {
+        if (queue.empty()) return false;
+        auto fn = std::move(queue.front());
+        queue.pop_front();
+        fn();
+        return true;
+    }
+
+    void runAll() {
+        while (runOne()) {
+        }
+    }
+
+private:
+    std::deque<std::function<void()>> queue;
+    mapbox::base::WeakPtrFactory<Scheduler> weakFactory{this};
+    // Do not add members here, see `WeakPtrFactory`
+};
+
+void drainLaneAndLoop(ManualScheduler& lane, util::RunLoop& loop) {
+    do {
+        lane.runAll();
+        loop.invoke([&] { loop.stop(); });
+        loop.run();
+    } while (!lane.empty());
+}
+
+std::shared_ptr<FakeGeoJSONData> singlePointData() {
+    mapbox::feature::feature_collection<int16_t> features;
+    features.push_back(mapbox::feature::feature<int16_t>{mapbox::geometry::point<int16_t>(2048, 2048)});
+    return std::make_shared<FakeGeoJSONData>(std::move(features));
+}
+
+Response testGlyphResponse() {
+    Response response;
+    response.data = std::make_shared<std::string>(util::read_file("test/fixtures/resources/glyphs.pbf"));
+    return response;
+}
+
+} // namespace
+
+// A reused tile whose earlier body has an unanswered glyph request must still
+// complete layout when a new body that needs no glyphs arrives.
+TEST(GeoJSONTile, ReusedTileCompletesEmptyBodyWithStalledGlyphRequest) {
+    GeoJSONTileTest test;
+    auto fakeFileSource = std::static_pointer_cast<FakeFileSource>(test.fileSource);
+    test.glyphManager->setURL("http://glyphs/{fontstack}/{range}.pbf");
+
+    SymbolLayer symbolLayer("symbol", "source");
+    symbolLayer.setTextField(expression::Formatted("ab"));
+    symbolLayer.setTextFont({{"Test Stack"}});
+    Immutable<LayerProperties> symbolProps = makeMutable<SymbolLayerProperties>(
+        staticImmutableCast<SymbolLayer::Impl>(symbolLayer.baseImpl));
+
+    auto body1 = singlePointData();
+    auto body2 = std::make_shared<FakeGeoJSONData>(mapbox::feature::feature_collection<int16_t>{});
+
+    auto lane = std::make_shared<ManualScheduler>();
+    TileParameters params = test.tileParameters;
+    params.labelLane = lane;
+
+    StubTileObserver observer;
+    int tileChangedCount = 0;
+    observer.tileChanged = [&](const Tile&) {
+        ++tileChangedCount;
+    };
+
+    GeoJSONTile tile(OverscaledTileID(0, 0, 0), "source", params, body1, &observer);
+    tile.setLayers({symbolProps}, params.globalState);
+    drainLaneAndLoop(*lane, test.loop);
+
+    ASSERT_EQ(1u, fakeFileSource->requests.size());
+    ASSERT_FALSE(tile.isComplete());
+    ASSERT_EQ(0, tileChangedCount);
+
+    // Body 2 is empty (needs no glyphs); body 1's glyph request stays unanswered.
+    tile.updateData(body2, /*needsRelayout=*/false, /*runSynchronously=*/false);
+    drainLaneAndLoop(*lane, test.loop);
+
+    EXPECT_TRUE(tile.isComplete()) << "empty body stuck waiting on previous body's stalled glyph request";
+    EXPECT_EQ(1, tileChangedCount);
+    EXPECT_EQ(1u, fakeFileSource->requests.size()) << "empty body must not re-request old glyphs";
+
+    // A late glyph reply for body 1 must be a safe no-op with no extra layout.
+    ASSERT_TRUE(fakeFileSource->respond(Resource::Kind::Glyphs, testGlyphResponse()));
+    drainLaneAndLoop(*lane, test.loop);
+    EXPECT_TRUE(tile.isComplete());
+    EXPECT_EQ(1, tileChangedCount);
+}
+
+// reset() must clear pending parse state (layouts and glyph/image dependencies)
+// so late dependency replies are ignored and a subsequent body does not stall.
+TEST(GeoJSONTile, ResetTileClearsPendingParseAndIgnoresLateGlyphs) {
+    GeoJSONTileTest test;
+    auto fakeFileSource = std::static_pointer_cast<FakeFileSource>(test.fileSource);
+    test.glyphManager->setURL("http://glyphs/{fontstack}/{range}.pbf");
+
+    SymbolLayer symbolLayer("symbol", "source");
+    symbolLayer.setTextField(expression::Formatted("ab"));
+    symbolLayer.setTextFont({{"Test Stack"}});
+    Immutable<LayerProperties> symbolProps = makeMutable<SymbolLayerProperties>(
+        staticImmutableCast<SymbolLayer::Impl>(symbolLayer.baseImpl));
+
+    auto body1 = singlePointData();
+    auto body2 = std::make_shared<FakeGeoJSONData>(mapbox::feature::feature_collection<int16_t>{});
+
+    auto lane = std::make_shared<ManualScheduler>();
+    TileParameters params = test.tileParameters;
+    params.labelLane = lane;
+
+    StubTileObserver observer;
+    int tileChangedCount = 0;
+    observer.tileChanged = [&](const Tile&) {
+        ++tileChangedCount;
+    };
+
+    GeoJSONTile tile(OverscaledTileID(0, 0, 0), "source", params, body1, &observer);
+    tile.setLayers({symbolProps}, params.globalState);
+    drainLaneAndLoop(*lane, test.loop);
+    ASSERT_EQ(1u, fakeFileSource->requests.size());
+    ASSERT_FALSE(tile.isComplete());
+
+    // Reset clears pending layouts so a late glyph reply does not trigger coalesce().
+    tile.reset();
+    drainLaneAndLoop(*lane, test.loop);
+    ASSERT_TRUE(lane->empty());
+
+    ASSERT_TRUE(fakeFileSource->respond(Resource::Kind::Glyphs, testGlyphResponse()));
+    ASSERT_TRUE(lane->runOne());
+    EXPECT_TRUE(lane->empty()) << "reset() left stale layouts that triggered coalesce()";
+    drainLaneAndLoop(*lane, test.loop);
+    EXPECT_EQ(0, tileChangedCount);
+
+    // A fresh stalled glyph request on another font stack followed by reset() and
+    // an empty body must still complete layout.
+    SymbolLayer otherFontLayer("symbol-2", "source");
+    otherFontLayer.setTextField(expression::Formatted("cd"));
+    otherFontLayer.setTextFont({{"Other Stack"}});
+    Immutable<LayerProperties> otherFontProps = makeMutable<SymbolLayerProperties>(
+        staticImmutableCast<SymbolLayer::Impl>(otherFontLayer.baseImpl));
+
+    tile.setLayers({otherFontProps}, params.globalState);
+    tile.updateData(body1, /*needsRelayout=*/false, /*runSynchronously=*/false);
+    drainLaneAndLoop(*lane, test.loop);
+    ASSERT_FALSE(tile.isComplete());
+
+    tile.reset();
+    tile.setLayers({otherFontProps}, params.globalState);
+    tile.updateData(body2, /*needsRelayout=*/false, /*runSynchronously=*/false);
+    drainLaneAndLoop(*lane, test.loop);
+    EXPECT_TRUE(tile.isComplete()) << "empty body after reset() stuck on previous stalled glyph request";
+    EXPECT_EQ(1, tileChangedCount);
+}
+
+// setLayersQuietly() in Idle followed by late onGlyphsAvailable() / onImagesAvailable()
+// must not assert(hasPendingParseResult()) and must not emit a stale layout.
+TEST(GeoJSONTile, SetLayersQuietlyInIdleIgnoresLateGlyphsAndImages) {
+    GeoJSONTileTest test;
+    auto fakeFileSource = std::static_pointer_cast<FakeFileSource>(test.fileSource);
+    test.glyphManager->setURL("http://glyphs/{fontstack}/{range}.pbf");
+
+    SymbolLayer symbolLayer("symbol", "source");
+    symbolLayer.setIconImage(expression::Image("pin"));
+    symbolLayer.setTextField(expression::Formatted("ab"));
+    symbolLayer.setTextFont({{"Test Stack"}});
+    Immutable<LayerProperties> symbolProps = makeMutable<SymbolLayerProperties>(
+        staticImmutableCast<SymbolLayer::Impl>(symbolLayer.baseImpl));
+
+    CircleLayer circleLayer("circle", "source");
+    Immutable<LayerProperties> circleProps = makeMutable<CircleLayerProperties>(
+        staticImmutableCast<CircleLayer::Impl>(circleLayer.baseImpl));
+
+    auto pointData = singlePointData();
+    auto lane = std::make_shared<ManualScheduler>();
+    TileParameters params = test.tileParameters;
+    params.labelLane = lane;
+
+    StubTileObserver observer;
+    int tileChangedCount = 0;
+    observer.tileChanged = [&](const Tile&) {
+        ++tileChangedCount;
+    };
+
+    GeoJSONTile tile(OverscaledTileID(0, 0, 0), "source", params, pointData, &observer);
+    tile.setLayers({symbolProps}, params.globalState);
+    drainLaneAndLoop(*lane, test.loop);
+    ASSERT_EQ(1u, fakeFileSource->requests.size());
+    ASSERT_FALSE(tile.isComplete());
+    ASSERT_EQ(0, tileChangedCount);
+
+    // Inline layout completes with circleProps and sends setLayersQuietly() to the lane worker (in Idle).
+    tile.setLayersInline({circleProps}, params.globalState);
+    drainLaneAndLoop(*lane, test.loop);
+    ASSERT_TRUE(tile.isComplete());
+    ASSERT_EQ(1, tileChangedCount);
+    ASSERT_TRUE(lane->empty());
+
+    // Late glyph reply arrives while the worker is Idle after setLayersQuietly().
+    ASSERT_TRUE(fakeFileSource->respond(Resource::Kind::Glyphs, testGlyphResponse()));
+    ASSERT_TRUE(lane->runOne());
+    EXPECT_TRUE(lane->empty()) << "setLayersQuietly() left stale layouts that triggered coalesce() on late glyphs";
+    drainLaneAndLoop(*lane, test.loop);
+    EXPECT_EQ(1, tileChangedCount) << "late glyphs after setLayersQuietly() emitted a layout";
+
+    // Late image reply arrives while the worker is Idle after setLayersQuietly().
+    test.imageManager->addImage(makeMutable<style::Image::Impl>("pin", PremultipliedImage({16, 16}), 1.0f));
+    test.imageManager->setLoaded(true);
+    ASSERT_TRUE(lane->runOne());
+    EXPECT_TRUE(lane->empty()) << "setLayersQuietly() failed to ignore late images";
+    drainLaneAndLoop(*lane, test.loop);
+    EXPECT_EQ(1, tileChangedCount) << "late images after setLayersQuietly() emitted a layout";
+    EXPECT_TRUE(tile.isComplete());
+}
+
+// setLayersQuietly() arriving while the worker is in NeedsSymbolLayout must
+// reset the coalescing state so coalesced() does not run parse().
+TEST(GeoJSONTile, SetLayersQuietlyDuringNeedsSymbolLayoutDoesNotParse) {
+    GeoJSONTileTest test;
+
+    CircleLayer circleLayer("circle", "source");
+    Immutable<LayerProperties> circleProps = makeMutable<CircleLayerProperties>(
+        staticImmutableCast<CircleLayer::Impl>(circleLayer.baseImpl));
+
+    auto pointData = singlePointData();
+    auto lane = std::make_shared<ManualScheduler>();
+    TileParameters params = test.tileParameters;
+    params.labelLane = lane;
+
+    StubTileObserver observer;
+    int tileChangedCount = 0;
+    observer.tileChanged = [&](const Tile&) {
+        ++tileChangedCount;
+    };
+
+    // Queue [setData, setShowCollisionBoxes, setLayersQuietly] before draining the lane.
+    GeoJSONTile tile(OverscaledTileID(0, 0, 0), "source", params, pointData, &observer);
+    tile.setShowCollisionBoxes(true);
+    tile.setLayersInline({circleProps}, params.globalState);
+    ASSERT_TRUE(tile.isComplete());
+    ASSERT_EQ(1, tileChangedCount);
+
+    // 1. setData: Idle -> Coalescing (queues coalesced at back of mailbox).
+    ASSERT_TRUE(lane->runOne());
+    // 2. setShowCollisionBoxes: Coalescing -> NeedsSymbolLayout.
+    ASSERT_TRUE(lane->runOne());
+    // 3. setLayersQuietly while state == NeedsSymbolLayout -> Coalescing.
+    ASSERT_TRUE(lane->runOne());
+    // 4. coalesced: must transition Coalescing -> Idle without calling parse()/coalesce().
+    ASSERT_TRUE(lane->runOne());
+    EXPECT_TRUE(lane->empty()) << "setLayersQuietly() in NeedsSymbolLayout let coalesced() trigger parse()";
+
+    drainLaneAndLoop(*lane, test.loop);
+    EXPECT_EQ(1, tileChangedCount);
 }
