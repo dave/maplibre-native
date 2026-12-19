@@ -99,6 +99,7 @@ void ImageManager::removeImage(const std::string& id) {
         requestedImagesCacheSize -= it->second->image.bytes();
         requestedImages.erase(requestedIt);
     }
+    pendingMissingImages.erase(id);
 
     images.erase(it);
     mutate(availableImages, [&](auto& ids) { ids.erase(id); });
@@ -161,6 +162,7 @@ void ImageManager::removeRequestor(ImageRequestor& requestor) {
     for (auto& requestedImage : requestedImages) {
         requestedImage.second.erase(&requestor);
     }
+    requestor.clearPendingRequests();
 }
 
 void ImageManager::notifyIfMissingImageAdded() {
@@ -217,6 +219,7 @@ void ImageManager::clear() {
     availableImages = makeMutable<std::set<std::string>>();
     updatedImageVersions.clear();
     requestedImages.clear();
+    pendingMissingImages.clear();
     loaded = false;
 }
 
@@ -238,13 +241,11 @@ void ImageManager::checkMissingAndNotify(ImageRequestor& requestor, const ImageR
             const std::string& missingImage = dependency.first;
             assert(observer != nullptr);
 
+            uint64_t pendingSeq = 0;
             auto existingRequestorsIt = requestedImages.find(missingImage);
             if (existingRequestorsIt != requestedImages.end()) { // Already asked client about this image.
                 std::set<ImageRequestor*>& existingRequestors = existingRequestorsIt->second;
-                // existingRequestors is empty if all the previous requestors are deleted.
-                if (!existingRequestors.empty() &&
-                    (*existingRequestors.begin())
-                        ->hasPendingRequest(missingImage)) { // Still waiting for the client response for this image.
+                if (pendingMissingImages.contains(missingImage)) { // Still waiting for client response.
                     requestorPtr->addPendingRequest(missingImage);
                     existingRequestors.emplace(requestorPtr);
                     continue;
@@ -258,12 +259,19 @@ void ImageManager::checkMissingAndNotify(ImageRequestor& requestor, const ImageR
             } else {
                 requestedImages[missingImage].emplace(requestorPtr);
                 requestor.addPendingRequest(missingImage);
+                pendingSeq = ++nextMissingImageSeq;
+                pendingMissingImages[missingImage] = pendingSeq;
             }
 
-            auto removePendingRequests = [weakSelf = weak_from_this(), missingImage] {
+            auto removePendingRequests = [weakSelf = weak_from_this(), missingImage, pendingSeq] {
                 auto self = weakSelf.lock();
-                if (!self) return;
+                if (!self || pendingSeq == 0) return;
                 std::scoped_lock readWriteLock(self->rwLock);
+                auto pendingIt = self->pendingMissingImages.find(missingImage);
+                if (pendingIt == self->pendingMissingImages.end() || pendingIt->second != pendingSeq) {
+                    return;
+                }
+                self->pendingMissingImages.erase(pendingIt);
                 auto existingRequest = self->requestedImages.find(missingImage);
                 if (existingRequest == self->requestedImages.end()) {
                     return;

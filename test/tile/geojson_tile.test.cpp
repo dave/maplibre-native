@@ -824,7 +824,7 @@ TEST(GeoJSONTile, EmptyGlyphBodyIgnoresLateGlyphsFromPriorBody) {
 }
 
 // Back-to-back setLayersInline() calls must unregister the reused inlineRequestor
-// from both GlyphManager and ImageManager before creating a fresh inlineWorker.
+// from ImageManager before creating a fresh inlineWorker.
 TEST(GeoJSONTile, SetLayersInlineUnregistersPriorInlineRequests) {
     class CountingImageObserver final : public ImageManagerObserver {
     public:
@@ -882,6 +882,141 @@ TEST(GeoJSONTile, SetLayersInlineUnregistersPriorInlineRequests) {
     ASSERT_TRUE(fakeFileSource->respond(Resource::Kind::Glyphs, testGlyphResponse()));
     EXPECT_TRUE(tile.isComplete());
     EXPECT_EQ(1, tileChangedCount);
+
+    test.imageManager->setObserver(nullptr);
+}
+
+// Back-to-back setLayersInline() calls for two different missing images while the
+// sprite is already loaded must clear ImageRequestor::pendingRequests on unregister
+// so the second call is not permanently stalled in notifyIfMissingImageAdded().
+TEST(GeoJSONTile, SetLayersInlineUnregistersPriorMissingImageRequests) {
+    class ImmediateMissingObserver final : public ImageManagerObserver {
+    public:
+        void onStyleImageMissing(const std::string&, const std::function<void()>& done) override { done(); }
+    };
+
+    ImmediateMissingObserver imageObserver;
+    GeoJSONTileTest test;
+    test.imageManager->setObserver(&imageObserver);
+    test.imageManager->setLoaded(true);
+
+    SymbolLayer symA("sym-a", "source");
+    symA.setIconImage(expression::Image("missing-a"));
+    Immutable<LayerProperties> symAProps = makeMutable<SymbolLayerProperties>(
+        staticImmutableCast<SymbolLayer::Impl>(symA.baseImpl));
+
+    SymbolLayer symB("sym-b", "source");
+    symB.setIconImage(expression::Image("missing-b"));
+    Immutable<LayerProperties> symBProps = makeMutable<SymbolLayerProperties>(
+        staticImmutableCast<SymbolLayer::Impl>(symB.baseImpl));
+
+    auto pointData = singlePointData();
+    auto lane = std::make_shared<ManualScheduler>();
+    TileParameters params = test.tileParameters;
+    params.labelLane = lane;
+
+    StubTileObserver observer;
+    int tileChangedCount = 0;
+    observer.tileChanged = [&](const Tile&) {
+        ++tileChangedCount;
+    };
+
+    GeoJSONTile tile(OverscaledTileID(0, 0, 0), "source", params, pointData, &observer);
+
+    // Call 1 schedules removePendingRequests for "missing-a" on the run loop.
+    tile.setLayersInline({symAProps}, params.globalState);
+    ASSERT_FALSE(tile.isComplete());
+
+    // Call 2 runs before "missing-a"'s scheduled callback and requests "missing-b".
+    tile.setLayersInline({symBProps}, params.globalState);
+    ASSERT_FALSE(tile.isComplete());
+
+    // Drain the scheduled removePendingRequests callbacks, then notify missing images.
+    drainLaneAndLoop(*lane, test.loop);
+    test.imageManager->notifyIfMissingImageAdded();
+
+    EXPECT_TRUE(tile.isComplete()) << "leaked pendingRequests stalled missing-image inline layout";
+    EXPECT_EQ(1, tileChangedCount);
+
+    test.imageManager->setObserver(nullptr);
+}
+
+// Re-requesting the same in-flight missing image from a sole requestor (via
+// back-to-back setLayersInline() while onStyleImageMissing() is still deferred)
+// must wait for the icon instead of completing early with an empty iconMap.
+TEST(GeoJSONTile, SetLayersInlineReRequestingSameMissingImageWaitsForIcon) {
+    struct HeadlessAtlasGuard {
+        std::unique_ptr<gfx::HeadlessBackend> backend = gfx::HeadlessBackend::Create({256, 256});
+        gfx::BackendScope scope{*backend->getRendererBackend()};
+        std::shared_ptr<gfx::DynamicTextureAtlas> atlas = std::make_shared<gfx::DynamicTextureAtlas>(
+            backend->getRendererBackend()->getContext());
+
+        ~HeadlessAtlasGuard() {
+            (void)new std::shared_ptr<gfx::DynamicTextureAtlas>(atlas);
+            (void)backend.release();
+        }
+    };
+
+    class DeferredMissingObserver final : public ImageManagerObserver {
+    public:
+        std::vector<std::function<void()>> pendingDone;
+        void onStyleImageMissing(const std::string&, const std::function<void()>& done) override {
+            pendingDone.push_back(done);
+        }
+    };
+
+    HeadlessAtlasGuard headless;
+    DeferredMissingObserver imageObserver;
+    GeoJSONTileTest test;
+    test.imageManager->setObserver(&imageObserver);
+    test.imageManager->setLoaded(true);
+
+    SymbolLayer symPin("sym-pin", "source");
+    symPin.setIconImage(expression::Image("deferred-pin"));
+    Immutable<LayerProperties> symPinProps = makeMutable<SymbolLayerProperties>(
+        staticImmutableCast<SymbolLayer::Impl>(symPin.baseImpl));
+
+    auto pointData = singlePointData();
+    auto lane = std::make_shared<ManualScheduler>();
+    TileParameters params = test.tileParameters;
+    params.dynamicTextureAtlas = headless.atlas;
+    params.labelLane = lane;
+
+    StubTileObserver observer;
+    int tileChangedCount = 0;
+    observer.tileChanged = [&](const Tile&) {
+        ++tileChangedCount;
+    };
+
+    GeoJSONTile tile(OverscaledTileID(0, 0, 0), "source", params, pointData, &observer);
+
+    // Call 1 dispatches onStyleImageMissing("deferred-pin"), held deferred by observer.
+    tile.setLayersInline({symPinProps}, params.globalState);
+    ASSERT_EQ(1u, imageObserver.pendingDone.size());
+    ASSERT_FALSE(tile.isComplete());
+
+    // Call 2 re-requests the same "deferred-pin" while Call 1's callback is still pending.
+    tile.setLayersInline({symPinProps}, params.globalState);
+    ASSERT_EQ(1u, imageObserver.pendingDone.size());
+
+    // Frame tick before the client supplies "deferred-pin" must NOT complete early.
+    test.imageManager->notifyIfMissingImageAdded();
+    EXPECT_FALSE(tile.isComplete()) << "sole requestor re-requesting same missing image completed early without icon";
+    EXPECT_EQ(0, tileChangedCount);
+
+    // Now the client adds "deferred-pin" and invokes done(); the tile completes with the icon.
+    test.imageManager->addImage(makeMutable<style::Image::Impl>("deferred-pin", PremultipliedImage({16, 16}), 1.0f));
+    imageObserver.pendingDone.front()();
+    drainLaneAndLoop(*lane, test.loop);
+    test.imageManager->notifyIfMissingImageAdded();
+
+    EXPECT_TRUE(tile.isComplete());
+    EXPECT_EQ(1, tileChangedCount);
+    auto renderData = tile.createRenderData();
+    ASSERT_NE(nullptr, renderData);
+    const auto* bucket = static_cast<const SymbolBucket*>(renderData->getBucket(*symPin.baseImpl));
+    ASSERT_NE(nullptr, bucket) << "symbol bucket missing for deferred-pin";
+    EXPECT_TRUE(bucket->hasIconData()) << "re-requested missing icon was dropped";
 
     test.imageManager->setObserver(nullptr);
 }

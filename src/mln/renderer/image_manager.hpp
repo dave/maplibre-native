@@ -68,6 +68,8 @@ private:
     std::map<ImageRequestor*, ImageRequestPair> requestors;
     std::map<ImageRequestor*, ImageRequestPair> missingImageRequestors;
     std::map<std::string, std::set<ImageRequestor*>> requestedImages;
+    std::map<std::string, uint64_t> pendingMissingImages;
+    uint64_t nextMissingImageSeq = 0;
     std::size_t requestedImagesCacheSize = 0ul;
     ImageMap images;
     // Mirror of 'ImageMap images;' keys.
@@ -91,6 +93,7 @@ public:
     bool hasPendingRequest(const std::string& imageId) const { return pendingRequests.contains(imageId); }
     bool hasPendingRequests() const { return !pendingRequests.empty(); }
     void removePendingRequest(const std::string& imageId) { pendingRequests.erase(imageId); }
+    void clearPendingRequests() { pendingRequests.clear(); }
 
 private:
     std::shared_ptr<ImageManager> imageManager;
