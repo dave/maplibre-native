@@ -182,6 +182,7 @@ void GeometryTileWorker::setLayersQuietly(std::vector<Immutable<LayerProperties>
     pendingGlyphDependencies.glyphs.clear();
     pendingGlyphDependencies.shapes.clear();
     pendingImageDependencies.clear();
+    ++glyphCorrelationID;
     ++imageCorrelationID;
 
     switch (state) {
@@ -236,6 +237,7 @@ void GeometryTileWorker::reset(uint64_t correlationID_) {
     pendingGlyphDependencies.glyphs.clear();
     pendingGlyphDependencies.shapes.clear();
     pendingImageDependencies.clear();
+    ++glyphCorrelationID;
     ++imageCorrelationID;
 
     switch (state) {
@@ -347,8 +349,12 @@ void GeometryTileWorker::coalesce() {
     self.invoke(&GeometryTileWorker::coalesced);
 }
 
-void GeometryTileWorker::onGlyphsAvailable(GlyphMap newGlyphMap, HBShapeResults results) {
+void GeometryTileWorker::onGlyphsAvailable(GlyphMap newGlyphMap, HBShapeResults results, uint64_t glyphCorrelationID_) {
     MLN_TRACE_FUNC();
+
+    if (glyphCorrelationID != glyphCorrelationID_) {
+        return; // Ignore outdated glyph request replies.
+    }
 
     for (auto& newFontGlyphs : newGlyphMap) {
         FontStackHash fontStack = newFontGlyphs.first;
@@ -423,6 +429,7 @@ void GeometryTileWorker::requestNewGlyphs(const GlyphDependencies& glyphDependen
 
     pendingGlyphDependencies.glyphs.clear();
     pendingGlyphDependencies.shapes.clear();
+    ++glyphCorrelationID;
 
     for (auto& fontDependencies : glyphDependencies.glyphs) {
         auto fontGlyphs = glyphMap.find(FontStackHasher()(fontDependencies.first));
@@ -443,7 +450,7 @@ void GeometryTileWorker::requestNewGlyphs(const GlyphDependencies& glyphDependen
         }
     }
     if (!pendingGlyphDependencies.glyphs.empty()) {
-        parent.invoke(&GeometryTile::getGlyphs, pendingGlyphDependencies);
+        parent.invoke(&GeometryTile::getGlyphs, pendingGlyphDependencies, glyphCorrelationID);
     }
 }
 

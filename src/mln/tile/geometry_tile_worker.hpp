@@ -66,7 +66,7 @@ public:
     void reset(uint64_t correlationID_);
     void setShowCollisionBoxes(bool showCollisionBoxes_, uint64_t correlationID_);
 
-    void onGlyphsAvailable(GlyphMap newGlyphMap, HBShapeResults results);
+    void onGlyphsAvailable(GlyphMap newGlyphMap, HBShapeResults results, uint64_t glyphCorrelationID);
 
     void onImagesAvailable(ImageMap newIconMap,
                            ImageMap newPatternMap,
@@ -112,6 +112,7 @@ private:
 
     State state = Idle;
     uint64_t correlationID = 0;
+    uint64_t glyphCorrelationID = 0;
     uint64_t imageCorrelationID = 0;
 
     // Outer std::optional indicates whether we've received it or not.

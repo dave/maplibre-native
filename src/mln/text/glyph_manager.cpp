@@ -30,6 +30,10 @@ void GlyphManager::getGlyphs(GlyphRequestor& requestor, GlyphDependencies glyphD
     auto dependencies = std::make_shared<GlyphDependencies>(std::move(glyphDependencies));
     {
         std::scoped_lock readWriteLock(rwLock);
+        // Drop prior pending registrations for this requestor so a dropped range
+        // arriving later cannot observe use_count() == 1 and notify with missing glyphs.
+        removeRequestor(requestor);
+
         // Figure out which glyph ranges need to be fetched. For each range that
         // does need to be fetched, record an entry mapping the requestor to a
         // shared pointer containing the dependencies. When the shared pointer
@@ -150,15 +154,16 @@ void GlyphManager::processResponse(const Response& res, const FontStack& fontSta
 
         request.parsed = true;
 
-        for (auto& pair : request.requestors) {
+        auto requestors = std::move(request.requestors);
+        request.requestors.clear();
+
+        for (auto& pair : requestors) {
             GlyphRequestor& requestor = *pair.first;
             const std::shared_ptr<GlyphDependencies>& dependencies = pair.second;
             if (dependencies.use_count() == 1) {
                 notify(requestor, *dependencies);
             }
         }
-
-        request.requestors.clear();
     }
 
     observer->onGlyphsLoaded(fontStack, range);

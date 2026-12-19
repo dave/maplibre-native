@@ -88,7 +88,7 @@ public:
     void onGlyphsAvailable(GlyphMap, HBShapeRequests) override;
     void onImagesAvailable(ImageMap, ImageMap, ImageVersionMap versionMap, uint64_t imageCorrelationID) override;
 
-    void getGlyphs(GlyphDependencies);
+    void getGlyphs(GlyphDependencies, uint64_t glyphCorrelationID);
     void getImages(ImageRequestPair);
 
     bool layerPropertiesUpdated(const Immutable<style::LayerProperties>&) override;
@@ -169,6 +169,7 @@ private:
               tile(tile_) {}
         void onGlyphsAvailable(GlyphMap, HBShapeRequests) override;
         void onImagesAvailable(ImageMap, ImageMap, ImageVersionMap, uint64_t imageCorrelationID) override;
+        uint64_t glyphCorrelationID = 0;
 
     private:
         GeometryTile& tile;
@@ -202,6 +203,7 @@ private:
     const std::shared_ptr<ImageManager> imageManager;
 
     uint64_t correlationID = 0;
+    uint64_t pendingGlyphCorrelationID = 0;
 
     std::shared_ptr<LayoutResult> layoutResult;
     std::shared_ptr<TileAtlasTextures> atlasTextures;

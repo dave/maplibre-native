@@ -457,6 +457,17 @@ Response testGlyphResponse() {
     return response;
 }
 
+bool respondByUrl(FakeFileSource& fileSource, const std::string& needle, const Response& response) {
+    for (auto* req : fileSource.requests) {
+        if (req->resource.url.find(needle) != std::string::npos) {
+            auto callback = req->callback;
+            callback(response);
+            return true;
+        }
+    }
+    return false;
+}
+
 } // namespace
 
 // A reused tile whose earlier body has an unanswered glyph request must still
@@ -626,10 +637,132 @@ TEST(GeoJSONTile, SetLayersQuietlyInIdleIgnoresLateGlyphsAndImages) {
     test.imageManager->addImage(makeMutable<style::Image::Impl>("pin", PremultipliedImage({16, 16}), 1.0f));
     test.imageManager->setLoaded(true);
     ASSERT_TRUE(lane->runOne());
-    EXPECT_TRUE(lane->empty()) << "setLayersQuietly() failed to ignore late images";
+    EXPECT_TRUE(lane->empty()) << "late images after setLayersQuietly() triggered coalesce()";
     drainLaneAndLoop(*lane, test.loop);
     EXPECT_EQ(1, tileChangedCount) << "late images after setLayersQuietly() emitted a layout";
     EXPECT_TRUE(tile.isComplete());
+}
+
+// A narrower follow-up glyph request on a reused tile must replace the prior
+// request in GlyphManager so the dropped range arriving first cannot notify
+// with std::nullopt and permanently poison a glyph that is still in flight.
+TEST(GeoJSONTile, NarrowerSecondBodyDoesNotPoisonGlyphWhenOldRangeArrivesFirst) {
+    GeoJSONTileTest test;
+    auto backend = gfx::HeadlessBackend::Create({256, 256});
+    gfx::BackendScope scope{*backend->getRendererBackend()};
+    auto atlas = std::make_shared<gfx::DynamicTextureAtlas>(backend->getRendererBackend()->getContext());
+
+    auto fakeFileSource = std::static_pointer_cast<FakeFileSource>(test.fileSource);
+    test.glyphManager->setURL("http://glyphs/{fontstack}/{range}.pbf");
+
+    SymbolLayer symA("sym-a", "source");
+    symA.setTextField(expression::Formatted("a"));
+    symA.setTextFont({{"FontA"}});
+    Immutable<LayerProperties> symAProps = makeMutable<SymbolLayerProperties>(
+        staticImmutableCast<SymbolLayer::Impl>(symA.baseImpl));
+
+    SymbolLayer symB("sym-b", "source");
+    symB.setTextField(expression::Formatted("b"));
+    symB.setTextFont({{"FontB"}});
+    Immutable<LayerProperties> symBProps = makeMutable<SymbolLayerProperties>(
+        staticImmutableCast<SymbolLayer::Impl>(symB.baseImpl));
+
+    auto pointData = singlePointData();
+    auto lane = std::make_shared<ManualScheduler>();
+    TileParameters params = test.tileParameters;
+    params.dynamicTextureAtlas = atlas;
+    params.labelLane = lane;
+
+    StubTileObserver observer;
+    int tileChangedCount = 0;
+    observer.tileChanged = [&](const Tile&) {
+        ++tileChangedCount;
+    };
+
+    GeoJSONTile tile(OverscaledTileID(0, 0, 0), "source", params, pointData, &observer);
+    tile.setLayers({symAProps, symBProps}, params.globalState);
+    drainLaneAndLoop(*lane, test.loop);
+
+    ASSERT_EQ(2u, fakeFileSource->requests.size());
+    ASSERT_FALSE(tile.isComplete());
+    ASSERT_EQ(0, tileChangedCount);
+
+    // Narrower follow-up needs only FontA while both FontA and FontB are still in flight.
+    tile.setLayers({symAProps}, params.globalState);
+    drainLaneAndLoop(*lane, test.loop);
+
+    // The dropped font (FontB) arrives before FontA: must NOT notify the tile prematurely.
+    ASSERT_TRUE(respondByUrl(*fakeFileSource, "FontB", testGlyphResponse()));
+    drainLaneAndLoop(*lane, test.loop);
+    EXPECT_FALSE(tile.isComplete()) << "dropped range notified tile prematurely with missing FontA glyph";
+    EXPECT_EQ(0, tileChangedCount);
+
+    // Now FontA arrives with real glyph 'a': tile completes with real text data (not nullopt).
+    ASSERT_TRUE(respondByUrl(*fakeFileSource, "FontA", testGlyphResponse()));
+    drainLaneAndLoop(*lane, test.loop);
+    EXPECT_TRUE(tile.isComplete());
+    EXPECT_EQ(1, tileChangedCount);
+
+    auto renderData = tile.createRenderData();
+    ASSERT_NE(nullptr, renderData);
+    const auto* bucket = static_cast<const SymbolBucket*>(renderData->getBucket(*symA.baseImpl));
+    ASSERT_NE(nullptr, bucket) << "symbol bucket missing for FontA";
+    EXPECT_TRUE(bucket->hasTextData()) << "FontA glyph was permanently poisoned with nullopt";
+
+    // Same teardown rule as IconAndTextTile: no renderer owns the atlas textures.
+    (void)new std::shared_ptr<gfx::DynamicTextureAtlas>(atlas);
+    (void)backend.release();
+}
+
+// requestNewImages() with empty image dependencies must still bump imageCorrelationID
+// so a late image reply from an earlier body is ignored while the new body has layouts.
+TEST(GeoJSONTile, EmptyImageBodyIgnoresLateImagesFromPriorBody) {
+    GeoJSONTileTest test;
+    auto fakeFileSource = std::static_pointer_cast<FakeFileSource>(test.fileSource);
+    test.glyphManager->setURL("http://glyphs/{fontstack}/{range}.pbf");
+
+    SymbolLayer symIcon("sym-icon", "source");
+    symIcon.setIconImage(expression::Image("pin"));
+    Immutable<LayerProperties> symIconProps = makeMutable<SymbolLayerProperties>(
+        staticImmutableCast<SymbolLayer::Impl>(symIcon.baseImpl));
+
+    SymbolLayer symText("sym-text", "source");
+    symText.setTextField(expression::Formatted("ab"));
+    symText.setTextFont({{"Test Stack"}});
+    Immutable<LayerProperties> symTextProps = makeMutable<SymbolLayerProperties>(
+        staticImmutableCast<SymbolLayer::Impl>(symText.baseImpl));
+
+    auto pointData = singlePointData();
+    auto lane = std::make_shared<ManualScheduler>();
+    TileParameters params = test.tileParameters;
+    params.labelLane = lane;
+
+    StubTileObserver observer;
+    int tileChangedCount = 0;
+    observer.tileChanged = [&](const Tile&) {
+        ++tileChangedCount;
+    };
+
+    // Body 1 waits on "pin" from ImageManager (sprite not loaded yet).
+    GeoJSONTile tile(OverscaledTileID(0, 0, 0), "source", params, pointData, &observer);
+    tile.setLayers({symIconProps}, params.globalState);
+    drainLaneAndLoop(*lane, test.loop);
+    ASSERT_FALSE(tile.isComplete());
+
+    // Body 2 needs no images and waits on glyphs (layouts is non-empty, worker is Idle).
+    tile.setLayers({symTextProps}, params.globalState);
+    drainLaneAndLoop(*lane, test.loop);
+    ASSERT_EQ(1u, fakeFileSource->requests.size());
+    ASSERT_FALSE(tile.isComplete());
+    ASSERT_TRUE(lane->empty());
+
+    // Late image reply from Body 1 arrives: must be rejected by imageCorrelationID
+    // without calling symbolDependenciesChanged() -> coalesce().
+    test.imageManager->addImage(makeMutable<style::Image::Impl>("pin", PremultipliedImage({16, 16}), 1.0f));
+    test.imageManager->setLoaded(true);
+    ASSERT_TRUE(lane->runOne());
+    EXPECT_TRUE(lane->empty()) << "stale image reply from prior body was not rejected by imageCorrelationID";
+    EXPECT_EQ(0, tileChangedCount);
 }
 
 // setLayersQuietly() arriving while the worker is in NeedsSymbolLayout must

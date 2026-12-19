@@ -1,4 +1,5 @@
 #include <mln/test/util.hpp>
+#include <mln/test/fake_file_source.hpp>
 #include <mln/test/stub_file_source.hpp>
 
 #include <mln/text/glyph_manager.hpp>
@@ -498,4 +499,52 @@ TEST(i18n, GlyphRangeLocalGenerationCountMatchesConstant) {
         }
     }
     EXPECT_EQ(GLYPH_RANGES_PER_FONT_STACK - locallyGeneratedRanges, NON_IDEOGRAPH_GLYPH_RANGES_PER_FONT_STACK);
+}
+
+TEST(GlyphManager, NarrowerRequestRemovesPriorRanges) {
+    util::RunLoop loop;
+    FakeFileSource fileSource;
+    StubGlyphRequestor requestor;
+    GlyphManager glyphManager;
+    glyphManager.setURL("http://glyphs/{fontstack}/{range}.pbf");
+
+    int notifyCount = 0;
+    GlyphMap received;
+    requestor.glyphsAvailable = [&](GlyphMap glyphs) {
+        ++notifyCount;
+        received = std::move(glyphs);
+    };
+
+    glyphManager.getGlyphs(requestor,
+                           GlyphDependencies{.glyphs = {{{{"FontA"}}, {u'a'}}, {{{"FontB"}}, {u'b'}}}, .shapes = {}},
+                           fileSource);
+    ASSERT_EQ(2u, fileSource.requests.size());
+
+    // Narrower follow-up for FontA only must drop the pending registration on FontB.
+    glyphManager.getGlyphs(requestor, GlyphDependencies{.glyphs = {{{{"FontA"}}, {u'a'}}}, .shapes = {}}, fileSource);
+
+    Response response;
+    response.data = std::make_shared<std::string>(util::read_file("test/fixtures/resources/glyphs.pbf"));
+
+    auto respond = [&](const std::string& needle) {
+        for (auto* req : fileSource.requests) {
+            if (req->resource.url.find(needle) != std::string::npos) {
+                auto callback = req->callback;
+                callback(response);
+                return;
+            }
+        }
+        FAIL() << "missing glyph request for " << needle;
+    };
+
+    // FontB arrives first: requestor must NOT be notified with a missing FontA glyph.
+    respond("FontB");
+    EXPECT_EQ(0, notifyCount);
+
+    // FontA arrives second: requestor receives the real glyph 'a'.
+    respond("FontA");
+    ASSERT_EQ(1, notifyCount);
+    const auto& glyphsA = received.at(FontStackHasher()({{"FontA"}}));
+    ASSERT_TRUE(glyphsA.contains(u'a'));
+    EXPECT_TRUE(bool(glyphsA.at(u'a')));
 }

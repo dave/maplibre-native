@@ -421,9 +421,11 @@ void GeometryTile::setLayersInline(const std::vector<Immutable<LayerProperties>>
 
 void GeometryTile::InlineRequestor::onGlyphsAvailable(GlyphMap glyphMap, HBShapeRequests requests) {
     if (!tile.inlineWorker) return;
+    const uint64_t correlation = glyphCorrelationID;
     HBShapeResults results = tile.shape(glyphMap, requests);
     const bool wasInside = std::exchange(tile.inInlineWorker, true);
-    tile.inlineWorker->self().invoke(&GeometryTileWorker::onGlyphsAvailable, std::move(glyphMap), std::move(results));
+    tile.inlineWorker->self().invoke(
+        &GeometryTileWorker::onGlyphsAvailable, std::move(glyphMap), std::move(results), correlation);
     tile.inInlineWorker = wasInside;
 }
 
@@ -631,8 +633,9 @@ void GeometryTile::onError(std::exception_ptr err, const uint64_t resultCorrelat
 void GeometryTile::onGlyphsAvailable(GlyphMap glyphMap, HBShapeRequests requests) {
     MLN_TRACE_FUNC();
 
+    const uint64_t correlation = pendingGlyphCorrelationID;
     HBShapeResults results = shape(glyphMap, requests);
-    worker.self().invoke(&GeometryTileWorker::onGlyphsAvailable, std::move(glyphMap), std::move(results));
+    worker.self().invoke(&GeometryTileWorker::onGlyphsAvailable, std::move(glyphMap), std::move(results), correlation);
 }
 
 HBShapeResults GeometryTile::shape(GlyphMap& glyphMap, [[maybe_unused]] const HBShapeRequests& requests) {
@@ -677,14 +680,16 @@ HBShapeResults GeometryTile::shape(GlyphMap& glyphMap, [[maybe_unused]] const HB
     return results;
 }
 
-void GeometryTile::getGlyphs(GlyphDependencies glyphDependencies) {
+void GeometryTile::getGlyphs(GlyphDependencies glyphDependencies, uint64_t glyphCorrelationID) {
     MLN_TRACE_FUNC();
     const util::LabelSteps::Scope step(sourceID, "hop-glyphs", true);
 
     if (fileSource) {
         if (inInlineWorker) {
+            inlineRequestor->glyphCorrelationID = glyphCorrelationID;
             glyphManager->getGlyphs(*inlineRequestor, std::move(glyphDependencies), *fileSource);
         } else {
+            pendingGlyphCorrelationID = glyphCorrelationID;
             glyphManager->getGlyphs(*this, std::move(glyphDependencies), *fileSource);
         }
     }
