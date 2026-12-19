@@ -8,6 +8,7 @@
 #include <mln/annotation/annotation_manager.hpp>
 #include <mln/map/transform.hpp>
 #include <mln/renderer/image_manager.hpp>
+#include <mln/renderer/image_manager_observer.hpp>
 #include <mln/renderer/tile_parameters.hpp>
 #include <mln/style/layers/circle_layer.hpp>
 #include <mln/style/layers/circle_layer_impl.hpp>
@@ -647,10 +648,21 @@ TEST(GeoJSONTile, SetLayersQuietlyInIdleIgnoresLateGlyphsAndImages) {
 // request in GlyphManager so the dropped range arriving first cannot notify
 // with std::nullopt and permanently poison a glyph that is still in flight.
 TEST(GeoJSONTile, NarrowerSecondBodyDoesNotPoisonGlyphWhenOldRangeArrivesFirst) {
+    struct HeadlessAtlasGuard {
+        std::unique_ptr<gfx::HeadlessBackend> backend = gfx::HeadlessBackend::Create({256, 256});
+        gfx::BackendScope scope{*backend->getRendererBackend()};
+        std::shared_ptr<gfx::DynamicTextureAtlas> atlas = std::make_shared<gfx::DynamicTextureAtlas>(
+            backend->getRendererBackend()->getContext());
+
+        ~HeadlessAtlasGuard() {
+            // Same teardown rule as IconAndTextTile: no renderer owns the atlas textures.
+            (void)new std::shared_ptr<gfx::DynamicTextureAtlas>(atlas);
+            (void)backend.release();
+        }
+    };
+
+    HeadlessAtlasGuard headless;
     GeoJSONTileTest test;
-    auto backend = gfx::HeadlessBackend::Create({256, 256});
-    gfx::BackendScope scope{*backend->getRendererBackend()};
-    auto atlas = std::make_shared<gfx::DynamicTextureAtlas>(backend->getRendererBackend()->getContext());
 
     auto fakeFileSource = std::static_pointer_cast<FakeFileSource>(test.fileSource);
     test.glyphManager->setURL("http://glyphs/{fontstack}/{range}.pbf");
@@ -670,7 +682,7 @@ TEST(GeoJSONTile, NarrowerSecondBodyDoesNotPoisonGlyphWhenOldRangeArrivesFirst) 
     auto pointData = singlePointData();
     auto lane = std::make_shared<ManualScheduler>();
     TileParameters params = test.tileParameters;
-    params.dynamicTextureAtlas = atlas;
+    params.dynamicTextureAtlas = headless.atlas;
     params.labelLane = lane;
 
     StubTileObserver observer;
@@ -708,10 +720,6 @@ TEST(GeoJSONTile, NarrowerSecondBodyDoesNotPoisonGlyphWhenOldRangeArrivesFirst) 
     const auto* bucket = static_cast<const SymbolBucket*>(renderData->getBucket(*symA.baseImpl));
     ASSERT_NE(nullptr, bucket) << "symbol bucket missing for FontA";
     EXPECT_TRUE(bucket->hasTextData()) << "FontA glyph was permanently poisoned with nullopt";
-
-    // Same teardown rule as IconAndTextTile: no renderer owns the atlas textures.
-    (void)new std::shared_ptr<gfx::DynamicTextureAtlas>(atlas);
-    (void)backend.release();
 }
 
 // requestNewImages() with empty image dependencies must still bump imageCorrelationID
@@ -763,6 +771,119 @@ TEST(GeoJSONTile, EmptyImageBodyIgnoresLateImagesFromPriorBody) {
     ASSERT_TRUE(lane->runOne());
     EXPECT_TRUE(lane->empty()) << "stale image reply from prior body was not rejected by imageCorrelationID";
     EXPECT_EQ(0, tileChangedCount);
+}
+
+// requestNewGlyphs() with empty glyph dependencies must still bump glyphCorrelationID
+// so a late glyph reply from an earlier body is ignored while the new body has layouts.
+TEST(GeoJSONTile, EmptyGlyphBodyIgnoresLateGlyphsFromPriorBody) {
+    GeoJSONTileTest test;
+    auto fakeFileSource = std::static_pointer_cast<FakeFileSource>(test.fileSource);
+    test.glyphManager->setURL("http://glyphs/{fontstack}/{range}.pbf");
+
+    SymbolLayer symText("sym-text", "source");
+    symText.setTextField(expression::Formatted("ab"));
+    symText.setTextFont({{"Test Stack"}});
+    Immutable<LayerProperties> symTextProps = makeMutable<SymbolLayerProperties>(
+        staticImmutableCast<SymbolLayer::Impl>(symText.baseImpl));
+
+    SymbolLayer symIcon("sym-icon", "source");
+    symIcon.setIconImage(expression::Image("pin"));
+    Immutable<LayerProperties> symIconProps = makeMutable<SymbolLayerProperties>(
+        staticImmutableCast<SymbolLayer::Impl>(symIcon.baseImpl));
+
+    auto pointData = singlePointData();
+    auto lane = std::make_shared<ManualScheduler>();
+    TileParameters params = test.tileParameters;
+    params.labelLane = lane;
+
+    StubTileObserver observer;
+    int tileChangedCount = 0;
+    observer.tileChanged = [&](const Tile&) {
+        ++tileChangedCount;
+    };
+
+    // Body 1 waits on glyphs from GlyphManager.
+    GeoJSONTile tile(OverscaledTileID(0, 0, 0), "source", params, pointData, &observer);
+    tile.setLayers({symTextProps}, params.globalState);
+    drainLaneAndLoop(*lane, test.loop);
+    ASSERT_EQ(1u, fakeFileSource->requests.size());
+    ASSERT_FALSE(tile.isComplete());
+
+    // Body 2 needs no glyphs and waits on "pin" (layouts is non-empty, worker is Idle).
+    tile.setLayers({symIconProps}, params.globalState);
+    drainLaneAndLoop(*lane, test.loop);
+    ASSERT_FALSE(tile.isComplete());
+    ASSERT_TRUE(lane->empty());
+
+    // Late glyph reply from Body 1 arrives: must be rejected by glyphCorrelationID
+    // without calling symbolDependenciesChanged() -> coalesce().
+    ASSERT_TRUE(fakeFileSource->respond(Resource::Kind::Glyphs, testGlyphResponse()));
+    ASSERT_TRUE(lane->runOne());
+    EXPECT_TRUE(lane->empty()) << "stale glyph reply from prior body was not rejected by glyphCorrelationID";
+    EXPECT_EQ(0, tileChangedCount);
+}
+
+// Back-to-back setLayersInline() calls must unregister the reused inlineRequestor
+// from both GlyphManager and ImageManager before creating a fresh inlineWorker.
+TEST(GeoJSONTile, SetLayersInlineUnregistersPriorInlineRequests) {
+    class CountingImageObserver final : public ImageManagerObserver {
+    public:
+        int missingCount = 0;
+        void onStyleImageMissing(const std::string&, const std::function<void()>& done) override {
+            ++missingCount;
+            done();
+        }
+    };
+
+    CountingImageObserver imageObserver;
+    GeoJSONTileTest test;
+    auto fakeFileSource = std::static_pointer_cast<FakeFileSource>(test.fileSource);
+    test.glyphManager->setURL("http://glyphs/{fontstack}/{range}.pbf");
+    test.imageManager->setObserver(&imageObserver);
+
+    SymbolLayer symIcon("sym-icon", "source");
+    symIcon.setIconImage(expression::Image("missing-pin"));
+    Immutable<LayerProperties> symIconProps = makeMutable<SymbolLayerProperties>(
+        staticImmutableCast<SymbolLayer::Impl>(symIcon.baseImpl));
+
+    SymbolLayer symText("sym-text", "source");
+    symText.setTextField(expression::Formatted("ab"));
+    symText.setTextFont({{"Test Stack"}});
+    Immutable<LayerProperties> symTextProps = makeMutable<SymbolLayerProperties>(
+        staticImmutableCast<SymbolLayer::Impl>(symText.baseImpl));
+
+    auto pointData = singlePointData();
+    auto lane = std::make_shared<ManualScheduler>();
+    TileParameters params = test.tileParameters;
+    params.labelLane = lane;
+
+    StubTileObserver observer;
+    int tileChangedCount = 0;
+    observer.tileChanged = [&](const Tile&) {
+        ++tileChangedCount;
+    };
+
+    GeoJSONTile tile(OverscaledTileID(0, 0, 0), "source", params, pointData, &observer);
+
+    // Call 1: inline worker waits on "missing-pin" from ImageManager.
+    tile.setLayersInline({symIconProps}, params.globalState);
+    ASSERT_FALSE(tile.isComplete());
+
+    // Call 2: inline worker needs only glyphs (no images) and must drop Call 1's image request.
+    tile.setLayersInline({symTextProps}, params.globalState);
+    ASSERT_EQ(1u, fakeFileSource->requests.size());
+    ASSERT_FALSE(tile.isComplete());
+
+    // Loading the sprite must NOT notify Call 1's stale missing-pin request.
+    test.imageManager->setLoaded(true);
+    EXPECT_EQ(0, imageObserver.missingCount) << "setLayersInline() left prior inlineRequestor registered";
+
+    // Completing Call 2's glyph request finishes the tile cleanly.
+    ASSERT_TRUE(fakeFileSource->respond(Resource::Kind::Glyphs, testGlyphResponse()));
+    EXPECT_TRUE(tile.isComplete());
+    EXPECT_EQ(1, tileChangedCount);
+
+    test.imageManager->setObserver(nullptr);
 }
 
 // setLayersQuietly() arriving while the worker is in NeedsSymbolLayout must

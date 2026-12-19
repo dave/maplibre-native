@@ -172,8 +172,8 @@ GeometryTile::LayoutResult::~LayoutResult() {
 }
 
 /*
-   Correlation between GeometryTile and GeometryTileWorker is safeguarded by two
-   correlation schemes:
+   Correlation between GeometryTile and GeometryTileWorker is safeguarded by
+   three correlation schemes:
 
    GeometryTile's 'correlationID' is used for ensuring the tile will be flagged
    as non-pending only when the placement coming from the last operation (as in
@@ -181,10 +181,11 @@ GeometryTile::LayoutResult::~LayoutResult() {
    for still mode rendering as we want to render only when all layout and
    placement operations are completed.
 
-   GeometryTileWorker's 'imageCorrelationID' is used for checking whether an
-   image request reply coming from `GeometryTile` is valid. Previous image
-   request replies are ignored as they result in incomplete placement attempts
-   that could flag the tile as non-pending too early.
+   GeometryTileWorker's 'glyphCorrelationID' and 'imageCorrelationID' are used
+   for checking whether glyph or image request replies coming from `GeometryTile`
+   are valid. Previous replies are ignored as they result in incomplete placement
+   attempts that could flag the tile as non-pending too early or mutate stale
+   dependency state.
  */
 
 GeometryTile::GeometryTile(const OverscaledTileID& id_,
@@ -393,6 +394,10 @@ void GeometryTile::setLayersInline(const std::vector<Immutable<LayerProperties>>
 
     if (!inlineRequestor) {
         inlineRequestor = std::make_unique<InlineRequestor>(*this, imageManager);
+    } else {
+        glyphManager->removeRequestor(*inlineRequestor);
+        imageManager->removeRequestor(*inlineRequestor);
+        inlineRequestor->glyphCorrelationID = 0;
     }
     // A worker of its own, synchronous: the lane's worker is the Actor's, and
     // may be parsing a body on the lane now.
